@@ -40,7 +40,7 @@ env:
   HELM_VERSION: v4.3.0
   # Trivy version of all scan and SBOM steps, kept up to date by Renovate (customManagers in renovate.json).
   # renovate: datasource=github-releases depName=aquasecurity/trivy
-  SCANNER_TRIVY_VERSION: v0.76.2
+  SCANNER_TRIVY_VERSION: v0.77.0
 
 jobs:
   test:
