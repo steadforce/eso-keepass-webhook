@@ -25,7 +25,7 @@ RUN case "$TARGETARCH" in \
 COPY src/eso_keepass_webhook /app/eso_keepass_webhook
 RUN python -m compileall -q --invalidation-mode unchecked-hash /app
 
-FROM gcr.io/distroless/python3-debian13:nonroot@sha256:a776eb5b6be753e3b29c1c45ddb7c4f1c1f813c35089f9598686d2b3b2e984ec
+FROM gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
 COPY --from=build /app /app
 # The license text and the copyright notice travel with the image (GPL-3.0)
 COPY LICENSE /licenses/LICENSE
