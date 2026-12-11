@@ -7,7 +7,7 @@ FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5
 # Runs on the build host for every target platform: uv downloads the target's wheels
 # directly, so multi-arch builds need no emulation. Keep the Python minor version in
 # sync with the runtime image.
-FROM --platform=$BUILDPLATFORM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
+FROM --platform=$BUILDPLATFORM python:3.15-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
 COPY --from=uv /uv /usr/local/bin/uv
 
 ARG TARGETARCH
