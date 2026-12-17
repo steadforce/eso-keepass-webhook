@@ -1,0 +1,331 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const password = "test-password"
+
+var cert = []byte("\x30\x82\x01\x0a\xff binary certificate")
+
+// testdata/generate.py writes the databases with pykeepass, an independent KeePass implementation.
+func fixture(t *testing.T, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func copyFixture(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "test.kdbx")
+	if err := os.WriteFile(path, fixture(t, name), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// replace saves atomically like a Kubernetes Secret update, so the inode changes.
+func replace(t *testing.T, path string, data []byte) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func logger() (*slog.Logger, *bytes.Buffer) {
+	var buf bytes.Buffer
+	return slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})), &buf
+}
+
+func openMain(t *testing.T) (*Store, string) {
+	t.Helper()
+	path := copyFixture(t, "main.kdbx")
+	log, _ := logger()
+	s, err := Open(Options{Database: path, Password: password}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, path
+}
+
+func TestFieldsReturnsStandardAndCustomFields(t *testing.T) {
+	s, _ := openMain(t)
+	got, err := s.Fields("apps/postgres/admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"username": "pgadmin", "password": "pg-pass", "url": "postgres://db", "notes": "", "API KEY": "abc 123"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("field %q = %q, want %q", k, got[k], v)
+		}
+	}
+}
+
+func TestFieldsEntryInRootGroup(t *testing.T) {
+	s, _ := openMain(t)
+	for _, path := range []string{"top", "/top/"} {
+		got, err := s.Fields(path)
+		if err != nil || got["password"] != "top-pass" {
+			t.Errorf("Fields(%q) = %v, %v", path, got, err)
+		}
+	}
+}
+
+func TestLookupErrors(t *testing.T) {
+	s, _ := openMain(t)
+	tests := []struct {
+		name string
+		call func() error
+		want error
+	}{
+		{"missing entry", func() error { _, err := s.Fields("missing"); return err }, ErrNotFound},
+		{"missing entry in group", func() error { _, err := s.Fields("apps/missing"); return err }, ErrNotFound},
+		{"missing group", func() error { _, err := s.Fields("nope/admin"); return err }, ErrNotFound},
+		{"entry only in a group", func() error { _, err := s.Fields("admin"); return err }, ErrNotFound},
+		{"empty group name", func() error { _, err := s.Fields("apps//admin"); return err }, ErrNotFound},
+		{"duplicate entry", func() error { _, err := s.Fields("apps/twice"); return err }, ErrAmbiguous},
+		{"duplicate group", func() error { _, err := s.Fields("same/anything"); return err }, ErrAmbiguous},
+		{"missing field", func() error { _, err := s.Value("apps/postgres/admin", "missing"); return err }, ErrNotFound},
+		{"field and attachment of the same name", func() error { _, err := s.Value("apps/clash", "config"); return err }, ErrAmbiguous},
+		{"broken reference in a field", func() error { _, err := s.Value("apps/postgres/broken", "password"); return err }, ErrBrokenReference},
+		{"broken reference in all fields", func() error { _, err := s.Fields("apps/postgres/broken"); return err }, ErrBrokenReference},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.call(); !errors.Is(err, tt.want) {
+				t.Errorf("error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestValueReturnsFieldOrAttachment(t *testing.T) {
+	s, _ := openMain(t)
+	v, err := s.Value("apps/postgres/admin", "API KEY")
+	if err != nil || v.Binary || v.Text != "abc 123" {
+		t.Errorf("field = %+v, %v", v, err)
+	}
+	v, err = s.Value("apps/postgres/admin", "tls.crt")
+	if err != nil || !v.Binary || !bytes.Equal(v.Data, cert) {
+		t.Errorf("attachment = %+v, %v", v, err)
+	}
+}
+
+func TestResolvesFieldReferences(t *testing.T) {
+	s, _ := openMain(t)
+	clone, err := s.Fields("apps/postgres/clone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clone["username"] != "pgadmin" || clone["password"] != "pg-pass" {
+		t.Errorf("clone = %v", clone)
+	}
+	if clone["notes"] != "literal {REF:not a reference}" {
+		t.Errorf("text that only looks like a reference changed: %q", clone["notes"])
+	}
+	if v, err := s.Value("apps/postgres/chained", "password"); err != nil || v.Text != "pg-pass" {
+		t.Errorf("chained reference = %+v, %v", v, err)
+	}
+	byTitle, err := s.Fields("apps/postgres/by-title")
+	if err != nil || byTitle["username"] != "pgadmin" || byTitle["password"] != "pg-pass" {
+		t.Errorf("reference by title = %v, %v", byTitle, err)
+	}
+}
+
+func TestBrokenReferenceLeavesOtherFieldsServed(t *testing.T) {
+	s, _ := openMain(t)
+	if v, err := s.Value("apps/postgres/broken", "username"); err != nil || v.Text != "b" {
+		t.Errorf("username = %+v, %v", v, err)
+	}
+}
+
+func TestReferenceLoopIsBroken(t *testing.T) {
+	a := &entry{uuid: "aa", title: "a", fields: map[string]string{"password": "{REF:P@T:b}"}}
+	b := &entry{uuid: "bb", title: "b", fields: map[string]string{"password": "{REF:P@T:a}"}}
+	snap := &snapshot{all: []*entry{a, b}}
+	if _, err := snap.resolve(a.fields["password"]); !errors.Is(err, ErrBrokenReference) {
+		t.Errorf("error = %v, want %v", err, ErrBrokenReference)
+	}
+}
+
+func TestOpenFailsWithWrongPassword(t *testing.T) {
+	log, _ := logger()
+	if _, err := Open(Options{Database: copyFixture(t, "main.kdbx"), Password: "wrong"}, log); err == nil {
+		t.Fatal("opened with the wrong password")
+	}
+}
+
+func TestOpenRejectsArgon2idWithAClearError(t *testing.T) {
+	log, _ := logger()
+	_, err := Open(Options{Database: copyFixture(t, "argon2id.kdbx"), Password: password}, log)
+	if err == nil || !strings.Contains(err.Error(), "Argon2id") {
+		t.Fatalf("error = %v, want one that names Argon2id", err)
+	}
+}
+
+func TestPasswordFileAndKeyfile(t *testing.T) {
+	dir := t.TempDir()
+	passwordFile := filepath.Join(dir, "password")
+	if err := os.WriteFile(passwordFile, []byte("file-password\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyfile := filepath.Join(dir, "keyfile")
+	if err := os.WriteFile(keyfile, fixture(t, "keyed.key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	database := filepath.Join(dir, "keyed.kdbx")
+	if err := os.WriteFile(database, fixture(t, "keyed.kdbx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := logger()
+	s, err := Open(Options{Database: database, PasswordFile: passwordFile, Keyfile: keyfile}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Fields("entry"); err != nil || got["password"] != "pass" {
+		t.Errorf("Fields = %v, %v", got, err)
+	}
+}
+
+func TestKeyfileOnly(t *testing.T) {
+	dir := t.TempDir()
+	keyfile := filepath.Join(dir, "keyfile")
+	if err := os.WriteFile(keyfile, fixture(t, "keyed.key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	database := filepath.Join(dir, "keyonly.kdbx")
+	if err := os.WriteFile(database, fixture(t, "keyonly.kdbx"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	log, _ := logger()
+	s, err := Open(Options{Database: database, Keyfile: keyfile}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Fields("entry"); err != nil || got["password"] != "key-only-pass" {
+		t.Errorf("Fields = %v, %v", got, err)
+	}
+}
+
+func TestRefreshReloadsChangedDatabase(t *testing.T) {
+	s, path := openMain(t)
+	replace(t, path, fixture(t, "main-with-new.kdbx"))
+
+	// Lookups never reload: the change shows up once Refresh has run.
+	if _, err := s.Fields("new"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the change was visible before Refresh: %v", err)
+	}
+	s.Refresh()
+	if got, err := s.Fields("new"); err != nil || got["password"] != "new-pass" {
+		t.Errorf("Fields = %v, %v", got, err)
+	}
+}
+
+func TestKeepsServingWhenReloadFails(t *testing.T) {
+	log, logs := logger()
+	path := copyFixture(t, "main.kdbx")
+	s, err := Open(Options{Database: path, Password: password}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serving := func() {
+		t.Helper()
+		if got, err := s.Fields("top"); err != nil || got["password"] != "top-pass" {
+			t.Fatalf("not serving the previous version: %v, %v", got, err)
+		}
+	}
+
+	replace(t, path, []byte("not a database"))
+	s.Refresh()
+	if !strings.Contains(logs.String(), "cannot reload database") {
+		t.Errorf("no log about the failed reload: %s", logs)
+	}
+	serving()
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	s.Refresh()
+	if !strings.Contains(logs.String(), "cannot read database files") {
+		t.Errorf("no log about the unreadable file: %s", logs)
+	}
+	serving()
+
+	// A later, valid version is picked up again.
+	replace(t, path, fixture(t, "main-with-after-fix.kdbx"))
+	s.Refresh()
+	if got, err := s.Fields("after-fix"); err != nil || got["password"] != "new-pass" {
+		t.Errorf("Fields = %v, %v", got, err)
+	}
+}
+
+func TestWatchReloadsInTheBackground(t *testing.T) {
+	s, path := openMain(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.Watch(ctx, 50*time.Millisecond)
+	replace(t, path, fixture(t, "main-with-new.kdbx"))
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if got, err := s.Fields("new"); err == nil {
+			if got["password"] != "new-pass" {
+				t.Fatalf("password = %q", got["password"])
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the change was not picked up")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestLogsLoadTimeAndWarnsWhenSlow(t *testing.T) {
+	path := copyFixture(t, "main.kdbx")
+	log, logs := logger()
+	if _, err := Open(Options{Database: path, Password: password}, log); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "loaded the database") || strings.Contains(logs.String(), "level=WARN") {
+		t.Errorf("logs: %s", logs)
+	}
+
+	old := slowLoad
+	slowLoad = 0
+	t.Cleanup(func() { slowLoad = old })
+	log, logs = logger()
+	if _, err := Open(Options{Database: path, Password: password}, log); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "key derivation is slow") {
+		t.Errorf("no warning for a slow load: %s", logs)
+	}
+}
+
+func TestCheckKDFIgnoresShortOrMalformedData(t *testing.T) {
+	for _, data := range [][]byte{nil, []byte("short"), bytes.Repeat([]byte{0xff}, 64)} {
+		if err := checkKDF(data); err != nil {
+			t.Errorf("checkKDF(%d bytes) = %v, want nil", len(data), err)
+		}
+	}
+}
