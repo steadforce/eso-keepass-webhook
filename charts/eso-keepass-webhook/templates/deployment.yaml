@@ -50,6 +50,10 @@ spec:
         {{- end }}
         - name: AUTH_TOKEN_FILE
           value: /var/run/auth/token
+        {{- with include "eso-keepass-webhook.goMemLimit" . }}
+        - name: GOMEMLIMIT
+          value: {{ . | quote }}
+        {{- end }}
         - name: PORT
           value: {{ .Values.service.port | quote }}
         ports:

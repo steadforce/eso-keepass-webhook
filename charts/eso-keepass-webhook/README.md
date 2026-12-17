@@ -142,6 +142,8 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | database.databaseKey | string | `"database.kdbx"` | Key of the database in that Secret |
 | database.reloadInterval | int | `10` | Seconds between checks for a changed database, password or key file |
 | database.secretName | string | `"keepass-database"` | Existing Secret with the `.kdbx` file |
+| goMemLimit | string | `"auto"` | Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost), so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is given in `Mi` or `Gi`), `off` leaves it unset, anything else (for example `200MiB`) is used as it is. |
+| goMemLimitPercent | int | `80` | Share of `resources.limits.memory` that `goMemLimit: auto` uses |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | image.repository | string | `"ghcr.io/steadforce/eso-keepass-webhook"` | Webhook image |
 | image.tag | string | the chart's `appVersion` | Image tag |

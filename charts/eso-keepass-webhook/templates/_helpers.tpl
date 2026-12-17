@@ -32,3 +32,21 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- define "eso-keepass-webhook.authSecret" -}}
 {{- .Values.auth.existingSecret | default (printf "%s-auth" (include "eso-keepass-webhook.fullname" .)) -}}
 {{- end -}}
+
+{{/*
+Value of GOMEMLIMIT, empty for none. "auto" takes goMemLimitPercent of the memory limit, which has to be in Mi or Gi.
+*/}}
+{{- define "eso-keepass-webhook.goMemLimit" -}}
+{{- $setting := toString .Values.goMemLimit -}}
+{{- if eq $setting "auto" -}}
+{{- $limit := toString ((.Values.resources.limits | default dict).memory | default "") -}}
+{{- $percent := int64 .Values.goMemLimitPercent -}}
+{{- if hasSuffix "Mi" $limit -}}
+{{- printf "%dMiB" (div (mul (int64 (trimSuffix "Mi" $limit)) $percent) 100) -}}
+{{- else if hasSuffix "Gi" $limit -}}
+{{- printf "%dMiB" (div (mul (mul (int64 (trimSuffix "Gi" $limit)) 1024) $percent) 100) -}}
+{{- end -}}
+{{- else if ne $setting "off" -}}
+{{- $setting -}}
+{{- end -}}
+{{- end }}

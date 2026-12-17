@@ -1,0 +1,65 @@
+suite: webhook GOMEMLIMIT
+templates:
+- templates/deployment.yaml
+release:
+  name: eso-keepass-webhook
+  namespace: keepass
+tests:
+- it: sets 80 percent of the memory limit by default
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 204MiB
+
+- it: understands a limit in Gi
+  set:
+    resources.limits.memory: 1Gi
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 819MiB
+
+- it: follows the configured percentage
+  set:
+    goMemLimitPercent: 50
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 128MiB
+
+- it: uses an explicit value as it is
+  set:
+    goMemLimit: 150MiB
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 150MiB
+
+- it: leaves GOMEMLIMIT unset when it is off
+  set:
+    goMemLimit: "off"
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset without a memory limit
+  set:
+    resources.limits: null
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset for a limit in another unit
+  set:
+    resources.limits.memory: 256M
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
