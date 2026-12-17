@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/tobischo/gokeepasslib/v3"
 )
 
 const password = "test-password"
@@ -159,10 +161,10 @@ func TestBrokenReferenceLeavesOtherFieldsServed(t *testing.T) {
 }
 
 func TestReferenceLoopIsBroken(t *testing.T) {
-	a := &entry{uuid: "aa", title: "a", fields: map[string]string{"password": "{REF:P@T:b}"}}
-	b := &entry{uuid: "bb", title: "b", fields: map[string]string{"password": "{REF:P@T:a}"}}
+	a := &entry{uuid: "aa", title: "a", password: "{REF:P@T:b}"}
+	b := &entry{uuid: "bb", title: "b", password: "{REF:P@T:a}"}
 	snap := &snapshot{all: []*entry{a, b}}
-	if _, err := snap.resolve(a.fields["password"]); !errors.Is(err, ErrBrokenReference) {
+	if _, err := snap.resolve(a.password); !errors.Is(err, ErrBrokenReference) {
 		t.Errorf("error = %v, want %v", err, ErrBrokenReference)
 	}
 }
@@ -327,5 +329,122 @@ func TestCheckKDFIgnoresShortOrMalformedData(t *testing.T) {
 		if err := checkKDF(data); err != nil {
 			t.Errorf("checkKDF(%d bytes) = %v, want nil", len(data), err)
 		}
+	}
+}
+
+func TestCustomFieldNamedLikeAStandardFieldOnlyChangesTheAPI(t *testing.T) {
+	s, _ := openMain(t)
+	// The API returns the custom field, as the Python service did ...
+	got, err := s.Fields("apps/shadow")
+	if err != nil || got["password"] != "custom-pw" || got["username"] != "su" {
+		t.Errorf("Fields = %v, %v", got, err)
+	}
+	// ... but references read the standard field.
+	ref, err := s.Fields("apps/shadow-ref")
+	if err != nil || ref["username"] != "su" || ref["password"] != "std-pw" {
+		t.Errorf("reference = %v, %v", ref, err)
+	}
+}
+
+func TestKDBX4AttachmentsThatLookLikeBase64AreReturnedAsStored(t *testing.T) {
+	s, _ := openMain(t)
+	for name, want := range map[string]string{"plain.txt": "YWJj", "padded.txt": "YWJjZA=="} {
+		v, err := s.Value("apps/text", name)
+		if err != nil || !v.Binary || string(v.Data) != want {
+			t.Errorf("%s = %q, %v; want %q", name, v.Data, err, want)
+		}
+	}
+}
+
+// writeWithLibrary writes a database with gokeepasslib itself, with cheap key derivation settings.
+func writeWithLibrary(t *testing.T, kdbx3 bool, content []byte, referenceID int) string {
+	t.Helper()
+	var db *gokeepasslib.Database
+	if kdbx3 {
+		db = gokeepasslib.NewDatabase(gokeepasslib.WithDatabaseKDBXVersion3())
+	} else {
+		db = gokeepasslib.NewDatabase(gokeepasslib.WithDatabaseKDBXVersion40())
+		db.Header.FileHeaders.KdfParameters.Memory = 8 * 1024 * 1024
+		db.Header.FileHeaders.KdfParameters.Iterations = 2
+	}
+	db.Credentials = gokeepasslib.NewPasswordCredentials(password)
+
+	entry := gokeepasslib.NewEntry()
+	entry.Values = append(entry.Values,
+		gokeepasslib.ValueData{Key: "Title", Value: gokeepasslib.V{Content: "entry"}},
+		gokeepasslib.ValueData{Key: "Password", Value: gokeepasslib.V{Content: "pw"}})
+	binary := db.AddBinary(content)
+	ref := binary.CreateReference("blob.bin")
+	ref.Value.ID = referenceID
+	if referenceID < 0 {
+		ref.Value.ID = binary.ID
+	}
+	entry.Binaries = append(entry.Binaries, ref)
+	root := gokeepasslib.NewGroup()
+	root.Name = "root"
+	root.Entries = append(root.Entries, entry)
+	db.Content.Root = &gokeepasslib.RootData{Groups: []gokeepasslib.Group{root}}
+	if err := db.LockProtectedEntries(); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "library.kdbx")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gokeepasslib.NewEncoder(f).Encode(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestKDBX31AttachmentsAreDecoded(t *testing.T) {
+	// Not valid base64 and long enough to be compressed: KDBX 3.1 stores it base64-encoded.
+	content := bytes.Repeat([]byte("\x00\xff binary \x01"), 200)
+	log, _ := logger()
+	s, err := Open(Options{Database: writeWithLibrary(t, true, content, -1), Password: password}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Value("entry", "blob.bin"); err != nil || !bytes.Equal(v.Data, content) {
+		t.Errorf("attachment of %d bytes = %d bytes, %v", len(content), len(v.Data), err)
+	}
+}
+
+func TestKDBX4AttachmentWrittenByTheLibraryIsReturnedAsStored(t *testing.T) {
+	content := []byte("YWJj")
+	log, _ := logger()
+	s, err := Open(Options{Database: writeWithLibrary(t, false, content, -1), Password: password}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := s.Value("entry", "blob.bin"); err != nil || string(v.Data) != "YWJj" {
+		t.Errorf("attachment = %q, %v", v.Data, err)
+	}
+}
+
+func TestMissingBinaryFailsTheLoad(t *testing.T) {
+	// A lookup that answers 404 for an attachment that exists would make ESO delete the Secret.
+	path := writeWithLibrary(t, false, []byte("data"), 99)
+	log, _ := logger()
+	if _, err := Open(Options{Database: path, Password: password}, log); err == nil || !strings.Contains(err.Error(), "missing binary") {
+		t.Fatalf("error = %v, want one about the missing binary", err)
+	}
+}
+
+func TestReloadKeepsThePreviousVersionWhenAnAttachmentIsBroken(t *testing.T) {
+	s, path := openMain(t)
+	data, err := os.ReadFile(writeWithLibrary(t, false, []byte("data"), 99))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace(t, path, data)
+	s.Refresh()
+	if got, err := s.Fields("top"); err != nil || got["password"] != "top-pass" {
+		t.Errorf("not serving the previous version: %v, %v", got, err)
 	}
 }

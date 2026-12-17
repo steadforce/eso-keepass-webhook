@@ -3,7 +3,9 @@ package store
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/tobischo/gokeepasslib/v3"
@@ -11,13 +13,6 @@ import (
 
 // maxReferenceDepth limits how many rounds of nested references are resolved.
 const maxReferenceDepth = 10
-
-var standardFields = []struct{ name, key string }{
-	{"username", "UserName"},
-	{"password", "Password"},
-	{"url", "URL"},
-	{"notes", "Notes"},
-}
 
 // reservedKeys are the string fields of an entry that are not custom fields.
 var reservedKeys = map[string]bool{"Title": true, "UserName": true, "Password": true, "URL": true, "Notes": true}
@@ -28,10 +23,13 @@ type attachment struct {
 }
 
 type entry struct {
-	uuid        string // lower-case hex
-	title       string
-	fields      map[string]string // username, password, url, notes and the custom fields
-	attachments []attachment
+	uuid  string // lower-case hex
+	title string
+	// The standard fields as KeePass stores them: references read these, even when a custom field
+	// has the same name as a key of fields.
+	username, password, url, notes string
+	fields                         map[string]string // username, password, url, notes and the custom fields
+	attachments                    []attachment
 }
 
 type group struct {
@@ -51,45 +49,75 @@ func buildSnapshot(db *gokeepasslib.Database) (*snapshot, error) {
 		return nil, errors.New("the database has no root group")
 	}
 	s := &snapshot{}
-	s.root = s.group(db, &db.Content.Root.Groups[0])
+	root, err := s.group(db, &db.Content.Root.Groups[0])
+	if err != nil {
+		return nil, err
+	}
+	s.root = root
 	return s, nil
 }
 
-func (s *snapshot) group(db *gokeepasslib.Database, g *gokeepasslib.Group) *group {
+func (s *snapshot) group(db *gokeepasslib.Database, g *gokeepasslib.Group) (*group, error) {
 	out := &group{name: g.Name}
 	for i := range g.Entries {
-		e := s.entry(db, &g.Entries[i])
+		e, err := s.entry(db, &g.Entries[i])
+		if err != nil {
+			return nil, err
+		}
 		out.entries = append(out.entries, e)
 		s.all = append(s.all, e)
 	}
 	for i := range g.Groups {
-		out.groups = append(out.groups, s.group(db, &g.Groups[i]))
+		sub, err := s.group(db, &g.Groups[i])
+		if err != nil {
+			return nil, err
+		}
+		out.groups = append(out.groups, sub)
 	}
-	return out
+	return out, nil
 }
 
-func (s *snapshot) entry(db *gokeepasslib.Database, e *gokeepasslib.Entry) *entry {
+// entry copies an entry. An attachment that cannot be read fails the whole load: leaving it out
+// would make a lookup answer 404, which ESO takes as "secret deleted", so the previous version stays.
+func (s *snapshot) entry(db *gokeepasslib.Database, e *gokeepasslib.Entry) (*entry, error) {
 	out := &entry{
-		uuid:   hex.EncodeToString(e.UUID[:]),
-		title:  e.GetTitle(),
-		fields: make(map[string]string),
+		uuid:     hex.EncodeToString(e.UUID[:]),
+		title:    e.GetTitle(),
+		username: e.GetContent("UserName"),
+		password: e.GetContent("Password"),
+		url:      e.GetContent("URL"),
+		notes:    e.GetContent("Notes"),
+		fields:   make(map[string]string),
 	}
-	for _, f := range standardFields {
-		out.fields[f.name] = e.GetContent(f.key)
-	}
+	out.fields["username"], out.fields["password"], out.fields["url"], out.fields["notes"] = out.username, out.password, out.url, out.notes
 	for _, v := range e.Values {
 		if !reservedKeys[v.Key] {
 			out.fields[v.Key] = v.Value.Content
 		}
 	}
 	for _, ref := range e.Binaries {
-		if bin := db.FindBinary(ref.Value.ID); bin != nil {
-			if data, err := bin.GetContentBytes(); err == nil {
-				out.attachments = append(out.attachments, attachment{name: ref.Name, data: data})
-			}
+		bin := db.FindBinary(ref.Value.ID)
+		if bin == nil {
+			return nil, fmt.Errorf("attachment %s of entry %s refers to a missing binary", quote(ref.Name), quote(out.title))
 		}
+		data, err := binaryContent(db, bin)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read attachment %s of entry %s: %w", quote(ref.Name), quote(out.title), err)
+		}
+		out.attachments = append(out.attachments, attachment{name: ref.Name, data: data})
 	}
-	return out
+	return out, nil
+}
+
+// binaryContent returns the bytes of an attachment. KDBX 4 stores them as they are. Only KDBX 3.1
+// stores them base64-encoded (and optionally compressed), which GetContentBytes undoes: it tries
+// base64 first for every version, so it would change a KDBX 4 attachment that happens to be valid
+// base64, for example the text "YWJj".
+func binaryContent(db *gokeepasslib.Database, bin *gokeepasslib.Binary) ([]byte, error) {
+	if db.Header.IsKdbx4() {
+		return slices.Clone(bin.Content), nil
+	}
+	return bin.GetContentBytes()
 }
 
 // find returns the entry at path ("Group/Subgroup/Title"). Leading and trailing slashes are ignored.
@@ -197,13 +225,13 @@ func (e *entry) attribute(letter string) (string, bool) {
 	case "T":
 		return e.title, true
 	case "U":
-		return e.fields["username"], true
+		return e.username, true
 	case "P":
-		return e.fields["password"], true
+		return e.password, true
 	case "A":
-		return e.fields["url"], true
+		return e.url, true
 	case "N":
-		return e.fields["notes"], true
+		return e.notes, true
 	}
 	return "", false // "I": a UUID is not text that can replace a reference
 }

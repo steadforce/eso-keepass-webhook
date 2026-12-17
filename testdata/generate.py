@@ -53,6 +53,14 @@ def main(out: Path) -> None:
         clash = kp.add_entry(apps, "clash", "x", "y")
         clash.set_custom_property("config", "field")
         clash.add_attachment(kp.add_binary(b"attachment"), "config")
+        # A custom field named like a standard one: the API returns it, references use the standard field
+        shadow = kp.add_entry(apps, "shadow", "su", "std-pw")
+        shadow.set_custom_property("password", "custom-pw")
+        kp.add_entry(apps, "shadow-ref", "{REF:U@T:shadow}", "{REF:P@T:shadow}")
+        # Attachments that are valid base64: KDBX 4 stores them as they are
+        text = kp.add_entry(apps, "text", "u", "p")
+        text.add_attachment(kp.add_binary(b"YWJj"), "plain.txt")
+        text.add_attachment(kp.add_binary(b"YWJjZA=="), "padded.txt")
         kp.add_entry(apps, "twice", "a", "1")
         kp.add_entry(apps, "twice", "b", "2", force_creation=True)
         kp.add_group(kp.root_group, "same")
