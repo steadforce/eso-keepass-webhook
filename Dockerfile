@@ -1,35 +1,35 @@
 # syntax=docker/dockerfile:1
 
-# uv for the build host. A plain `COPY --from=<image>` would take the target platform's
-# binary, which the build host cannot run without emulation.
-FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
+# Runs on the build host for every target platform: Go cross-compiles, so multi-arch builds need no emulation.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS build
 
-# Runs on the build host for every target platform: uv downloads the target's wheels
-# directly, so multi-arch builds need no emulation. Keep the Python minor version in
-# sync with the runtime image.
-FROM --platform=$BUILDPLATFORM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS build
-COPY --from=uv /uv /usr/local/bin/uv
-
-ARG TARGETARCH
+ARG TARGETOS TARGETARCH
 WORKDIR /src
-COPY pyproject.toml uv.lock ./
-RUN case "$TARGETARCH" in \
-      amd64) platform=x86_64-manylinux_2_28 ;; \
-      arm64) platform=aarch64-manylinux_2_28 ;; \
-      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
-    esac \
- && uv export --frozen --no-dev --no-emit-project --output-file requirements.txt \
- && uv pip install --target /app --no-deps --require-hashes --only-binary :all: \
-      --python-version 3.13 --python-platform "$platform" -r requirements.txt
+COPY go.mod go.sum ./
+RUN go mod download && go mod verify
 
-COPY src/eso_keepass_webhook /app/eso_keepass_webhook
-RUN python -m compileall -q --invalidation-mode unchecked-hash /app
+COPY cmd ./cmd
+COPY internal ./internal
+RUN CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
+    go build -trimpath -ldflags="-s -w" -o /out/eso-keepass-webhook ./cmd/eso-keepass-webhook
 
-FROM gcr.io/distroless/python3-debian13:nonroot@sha256:ea9e345788506e3b546f48ac256f461ab4c98bd08360878ae27fb1ec500304f0
-COPY --from=build /app /app
-# The license text and the copyright notice travel with the image (GPL-3.0)
+# The binary contains the Go runtime and the modules below, so their license texts travel with the image.
+# A module without a license file stops the build.
+RUN mkdir -p /out/third-party \
+ && cp "$(go env GOROOT)/LICENSE" /out/third-party/LICENSE.go \
+ && go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./cmd/eso-keepass-webhook | sort -u | \
+    while read -r path dir; do \
+      files=$(find "$dir" -maxdepth 1 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \)); \
+      [ -n "$files" ] || { echo "no license file in $path" >&2; exit 1; }; \
+      mkdir -p "/out/third-party/$path"; \
+      for f in $files; do cp "$f" "/out/third-party/$path/"; done; \
+    done
+
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /out/eso-keepass-webhook /eso-keepass-webhook
+# The license text and the copyright notice travel with the image (GPL-3.0), and so do the licenses of the libraries inside the binary
 COPY LICENSE /licenses/LICENSE
 COPY NOTICE /licenses/NOTICE
-ENV PYTHONPATH=/app PYTHONUNBUFFERED=1
+COPY --from=build /out/third-party /licenses/third-party
 EXPOSE 8080
-ENTRYPOINT ["python3", "-m", "eso_keepass_webhook"]
+ENTRYPOINT ["/eso-keepass-webhook"]
