@@ -3,7 +3,7 @@
 [![CI](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/ci.yaml)
 [![Nightly patch release](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/nightly-patch-release.yaml/badge.svg?branch=main)](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/nightly-patch-release.yaml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
-[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
+[![Go 1.26+](https://img.shields.io/badge/go-1.26%2B-blue)](go.mod)
 [![Release](https://img.shields.io/github/v/release/steadforce/eso-keepass-webhook)](https://github.com/steadforce/eso-keepass-webhook/releases)
 
 Serves entries from a [KeePass](https://keepass.info/) database to the
@@ -17,10 +17,10 @@ ExternalSecret ──▶ ESO ──HTTP──▶ eso-keepass-webhook ──▶ d
                     └──▶ Kubernetes Secret
 ```
 
-- Reads KDBX 3.1 and 4.x, unlocked with a password and/or key file
+- Reads KDBX 3.1 and 4.x (key derivation with Argon2d or AES-KDF), unlocked with a password and/or key file
 - Fields, custom fields, field references and attachments
 - Reloads the database and auth token when they change, without a restart
-- Distroless image for `linux/amd64` and `linux/arm64`, and a Helm chart
+- A single static Go binary in a distroless image (about 17 MB) for `linux/amd64` and `linux/arm64`, and a Helm chart
 
 ## Quick start
 
@@ -104,8 +104,9 @@ At least one of password or key file is required. A trailing newline in secret f
 
 A changed database, password or key file is loaded in the background and replaces the previous
 version once it has loaded; until then, and if loading fails, the previous version is served.
-Every load is logged with its duration. Use KDBX 4 with Argon2 (KeePassXC's default): AES-KDF with
-many rounds can take minutes to load.
+Every load is logged with its duration. Use KDBX 4 with Argon2d (KeePassXC's default): AES-KDF with
+many rounds can take minutes to load. A database with Argon2id is rejected with an error that names it
+(change the key derivation function in KeePassXC under Database Settings, Security).
 
 ## Security notes
 
@@ -122,9 +123,10 @@ many rounds can take minutes to load.
 ## Development
 
 ```bash
-uv sync
-uv run pytest
-uv run ruff check && uv run ruff format --check && uv run mypy
+go vet ./... && go test -race ./...
+gofmt -l .                      # lists files that need formatting
+docker run --rm -v "$PWD:/app" -w /app golangci/golangci-lint:v2.16.0 golangci-lint run
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 # Chart: tests, and the README's values table from values.yaml
 helm lint --strict charts/eso-keepass-webhook
@@ -133,12 +135,16 @@ docker run --rm -u "$(id -u)" -e HELM_CACHE_HOME=/tmp/helm/.config -v "$PWD:/app
   helmunittest/helm-unittest --strict charts/eso-keepass-webhook
 
 # Run locally
-KDBX_PATH=./test.kdbx KDBX_PASSWORD=... AUTH_TOKEN=dev uv run eso-keepass-webhook
+KDBX_PATH=./test.kdbx KDBX_PASSWORD=... AUTH_TOKEN=dev go run ./cmd/eso-keepass-webhook
 curl -H 'Authorization: Bearer dev' 'localhost:8080/v1/secret?path=Group/Entry&property=password'
 
 # Build the image
 docker buildx build --platform linux/amd64,linux/arm64 -t eso-keepass-webhook .
 ```
+
+The tests read the KeePass databases in [`testdata/`](testdata), which `testdata/generate.py` writes with
+[pykeepass](https://github.com/libkeepass/pykeepass), an independent KeePass implementation (the instructions are in the script).
+All passwords and keys in that folder are test values.
 
 ## Releases
 
@@ -154,8 +160,8 @@ requests carry the label `dependencies`. Label a pull request `skip-changelog` t
   the tag): CI keeps its text and only attaches the SBOM.
 - **Nightly patch release:** [`nightly-patch-release.yaml`](.github/workflows/nightly-patch-release.yaml) runs every
   night (02:17 UTC) and can be started by hand (`dry_run` is on by default and only reports in the run summary what it
-  would do). If `uv.lock`, `.python-version` or the `Dockerfile` changed since the newest stable tag, it releases the next patch
-  version from the head of `main`. Changes of `src/`, `tests/`, `charts/` and `.github/` do not trigger a release, but a
+  would do). If `go.mod`, `go.sum` or the `Dockerfile` changed since the newest stable tag, it releases the next patch
+  version from the head of `main`. Changes of `cmd/`, `internal/`, `testdata/`, `charts/` and `.github/` do not trigger a release, but a
   dependency release contains them if they were merged since the last release. It does nothing as long as there is no
   stable tag (prereleases are ignored).
 
@@ -170,18 +176,18 @@ This is checked at the start, again right before the image is pushed, and again 
 created when no tag of that version exists, and afterwards its tag has to point to the built commit. A nightly release does not move
 the `main` image tag.
 
-Renovate merges patch and digest updates of the Python dependencies and the `Dockerfile`, and all GitHub Actions updates,
+Renovate merges patch and digest updates of the Go modules and the `Dockerfile`, and all GitHub Actions updates,
 three days after their release once the checks pass. Minor and major updates of dependencies stay manual.
 
 ### Image scanning and signing
 
 Every image that is pushed (releases and `main`) is scanned and signed; pull request images are not pushed.
 
-- **Trivy scan before the push:** the image is built once, scanned (operating system packages and Python libraries) and only
+- **Trivy scan before the push:** the image is built once, scanned (operating system packages and the Go modules inside the binary) and only
   pushed when the scan passes. The build fails on `HIGH` and `CRITICAL` vulnerabilities that already have a fixed version.
   Pull requests are only reported, so the update that fixes a finding can still be merged. A finding that has to be accepted
   goes into `.trivyignore` with a comment and an expiry date (`CVE-... exp:2026-12-31`). The scan covers the `linux/amd64`
-  image; the `linux/arm64` image differs only in the architecture-specific wheels, which are pinned by hash to the same versions.
+  image; the `linux/arm64` image is built from the same source, `go.sum` and Go version.
 - **Cosign keyless signature:** after the push the digest of the multi-arch image is signed with the identity of the workflow
   (GitHub OIDC, recorded in the public Rekor log) and verified in the same run. There is no key or secret to manage.
 - **Pinned scan tools:** `trivy-action` and `cosign-installer` are pinned to commit SHAs (most `trivy-action` tags were rewritten
@@ -199,7 +205,7 @@ cosign verify \
 
 ### SBOM
 
-Every pushed image gets a CycloneDX SBOM (JSON) of its operating system packages and Python libraries.
+Every pushed image gets a CycloneDX SBOM (JSON) of its operating system packages and the Go modules and Go version of the binary.
 
 - **Signed attestation on the image:** attached to the image digest with `cosign attest` (same identity as the signature):
 
@@ -217,19 +223,21 @@ Every pushed image gets a CycloneDX SBOM (JSON) of its operating system packages
 
 Copyright (C) 2026 Steadforce GmbH. [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
 
-The webhook uses [pykeepass](https://github.com/libkeepass/pykeepass) to read KeePass databases, which is licensed under the GPL-3.0, so the
-webhook, its container image and its Helm chart are licensed under the GPL-3.0 as well. Up to and including `v0.1.2` the repository declared
-Apache-2.0.
+The webhook, its container image and its Helm chart are licensed under the GPL-3.0. Up to and including `v0.1.2` the repository declared
+Apache-2.0; the releases since then are GPL-3.0-only. Earlier releases were written in Python and read KeePass databases with
+[pykeepass](https://github.com/libkeepass/pykeepass) (GPL-3.0). It is written in Go now and uses
+[gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT); the license of the project is unchanged.
 
 ### Third-party components
 
 The container image also contains software of other projects under their own licenses:
 
-- **Python packages** in `/app`: each keeps its license file in its `*.dist-info` folder. They are permissive (MIT, BSD, Apache-2.0, PSF)
-  except `pykeepass`, which is GPL-3.0.
-- **Debian packages** of the [distroless Python base image](https://github.com/GoogleContainerTools/distroless), pinned by digest in the
-  `Dockerfile`: the license texts are in `/usr/share/doc/<package>/copyright` and the installed packages are listed in
-  `/var/lib/dpkg/status.d/`. Some are licensed under the GPL or LGPL (for example `libc6` and `libreadline8t64`). Their source code is
+- **Go runtime and modules** compiled into the binary: the license texts are in `/licenses/third-party/` (the Go runtime, `gokeepasslib` and
+  `argon2` under MIT or BSD-style licenses, and `golang.org/x/crypto` and `golang.org/x/sys` under BSD-3-Clause). The build fails if a
+  module has no license file.
+- **Debian packages** of the [distroless static base image](https://github.com/GoogleContainerTools/distroless), pinned by digest in the
+  `Dockerfile` (`base-files`, `ca-certificates`, `media-types`, `netbase` and `tzdata`): the license texts are in
+  `/usr/share/doc/<package>/copyright` and the installed packages are listed in `/var/lib/dpkg/status.d/`. Their source code is
   available from Debian at <https://sources.debian.org/> and <https://snapshot.debian.org/>.
 - **SBOM:** every release has a CycloneDX bill of materials of the image attached (`eso-keepass-webhook-<version>.cdx.json`).
 
