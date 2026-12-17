@@ -14,6 +14,8 @@ import (
 	"github.com/steadforce/eso-keepass-webhook/internal/filesig"
 )
 
+const maxIntervalSeconds = 365 * 24 * 60 * 60
+
 // Config is the configuration of the service.
 type Config struct {
 	Database       string
@@ -69,8 +71,9 @@ func FromEnv(get func(string) string) (Config, error) {
 	c.LogLevel = level
 
 	seconds, err := strconv.ParseFloat(orDefault(get("KDBX_RELOAD_INTERVAL"), "10"), 64)
-	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 {
-		return Config{}, errors.New("KDBX_RELOAD_INTERVAL must be a positive number of seconds")
+	// A ticker needs a positive duration, and a duration holds at most about 292 years.
+	if err != nil || math.IsNaN(seconds) || seconds < 0.001 || seconds > maxIntervalSeconds {
+		return Config{}, errors.New("KDBX_RELOAD_INTERVAL must be a number of seconds between 0.001 and 31536000 (one year)")
 	}
 	c.ReloadInterval = time.Duration(seconds * float64(time.Second))
 	return c, nil
