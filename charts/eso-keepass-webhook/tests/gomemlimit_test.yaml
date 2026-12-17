@@ -90,3 +90,18 @@ tests:
   asserts:
   - notExists:
       path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset for an unquoted off in a values file
+  # YAML reads off as the boolean false
+  set:
+    goMemLimit: false
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset for the string false
+  set:
+    goMemLimit: "false"
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]

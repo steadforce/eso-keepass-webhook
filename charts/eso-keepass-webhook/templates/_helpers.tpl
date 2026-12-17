@@ -34,7 +34,8 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
 {{/*
-Value of GOMEMLIMIT, empty for none. "auto" takes goMemLimitPercent of the memory limit, which has to be in Mi or Gi
+Value of GOMEMLIMIT, empty for none. "off" disables it; an unquoted off in a values file is the boolean false, which
+disables it as well. "auto" takes goMemLimitPercent of the memory limit, which has to be in Mi or Gi
 (a fraction such as 1.5Gi is fine; the result is rounded down to whole MiB).
 */}}
 {{- define "eso-keepass-webhook.goMemLimit" -}}
@@ -47,7 +48,7 @@ Value of GOMEMLIMIT, empty for none. "auto" takes goMemLimitPercent of the memor
 {{- if hasSuffix "Gi" $limit }}{{ $mib = mulf $mib 1024 }}{{ end -}}
 {{- printf "%dMiB" (int64 (floor (divf (mulf $mib $percent) 100))) -}}
 {{- end -}}
-{{- else if ne $setting "off" -}}
+{{- else if not (has $setting (list "off" "false")) -}}
 {{- $setting -}}
 {{- end -}}
 {{- end }}

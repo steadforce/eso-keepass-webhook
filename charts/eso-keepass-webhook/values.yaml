@@ -88,7 +88,7 @@ resources:
 # -- Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage
 # collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost),
 # so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is
-# given in `Mi` or `Gi`), `off` leaves it unset, anything else (for example `200MiB`) is used as it is.
+# given in `Mi` or `Gi`), `off` (or `false`) leaves it unset, anything else (for example `200MiB`) is used as it is.
 goMemLimit: auto
 # -- Share of `resources.limits.memory` that `goMemLimit: auto` uses
 goMemLimitPercent: 80
