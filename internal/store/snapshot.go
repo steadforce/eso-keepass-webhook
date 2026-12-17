@@ -42,18 +42,23 @@ type group struct {
 type snapshot struct {
 	root *group
 	all  []*entry // every entry in document order, for references
+
+	// Decoded attachments by binary ID while the snapshot is built. KeePass stores a binary once and
+	// lets any number of entries reference it, so the bytes are shared between those entries.
+	binaries map[int][]byte
 }
 
 func buildSnapshot(db *gokeepasslib.Database) (*snapshot, error) {
 	if len(db.Content.Root.Groups) == 0 {
 		return nil, errors.New("the database has no root group")
 	}
-	s := &snapshot{}
+	s := &snapshot{binaries: make(map[int][]byte)}
 	root, err := s.group(db, &db.Content.Root.Groups[0])
 	if err != nil {
 		return nil, err
 	}
 	s.root = root
+	s.binaries = nil // only needed while building
 	return s, nil
 }
 
@@ -100,9 +105,13 @@ func (s *snapshot) entry(db *gokeepasslib.Database, e *gokeepasslib.Entry) (*ent
 		if bin == nil {
 			return nil, fmt.Errorf("attachment %s of entry %s refers to a missing binary", quote(ref.Name), quote(out.title))
 		}
-		data, err := binaryContent(db, bin)
-		if err != nil {
-			return nil, fmt.Errorf("cannot read attachment %s of entry %s: %w", quote(ref.Name), quote(out.title), err)
+		data, ok := s.binaries[ref.Value.ID]
+		if !ok {
+			var err error
+			if data, err = binaryContent(db, bin); err != nil {
+				return nil, fmt.Errorf("cannot read attachment %s of entry %s: %w", quote(ref.Name), quote(out.title), err)
+			}
+			s.binaries[ref.Value.ID] = data
 		}
 		out.attachments = append(out.attachments, attachment{name: ref.Name, data: data})
 	}

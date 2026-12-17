@@ -357,7 +357,7 @@ func TestKDBX4AttachmentsThatLookLikeBase64AreReturnedAsStored(t *testing.T) {
 }
 
 // writeWithLibrary writes a database with gokeepasslib itself, with cheap key derivation settings.
-func writeWithLibrary(t *testing.T, kdbx3 bool, content []byte, referenceID int) string {
+func writeWithLibrary(t *testing.T, kdbx3 bool, content []byte, referenceID int, entries ...string) string {
 	t.Helper()
 	var db *gokeepasslib.Database
 	if kdbx3 {
@@ -369,20 +369,25 @@ func writeWithLibrary(t *testing.T, kdbx3 bool, content []byte, referenceID int)
 	}
 	db.Credentials = gokeepasslib.NewPasswordCredentials(password)
 
-	entry := gokeepasslib.NewEntry()
-	entry.Values = append(entry.Values,
-		gokeepasslib.ValueData{Key: "Title", Value: gokeepasslib.V{Content: "entry"}},
-		gokeepasslib.ValueData{Key: "Password", Value: gokeepasslib.V{Content: "pw"}})
-	binary := db.AddBinary(content)
-	ref := binary.CreateReference("blob.bin")
-	ref.Value.ID = referenceID
-	if referenceID < 0 {
-		ref.Value.ID = binary.ID
+	if len(entries) == 0 {
+		entries = []string{"entry"}
 	}
-	entry.Binaries = append(entry.Binaries, ref)
+	binary := db.AddBinary(content)
 	root := gokeepasslib.NewGroup()
 	root.Name = "root"
-	root.Entries = append(root.Entries, entry)
+	for _, title := range entries {
+		entry := gokeepasslib.NewEntry()
+		entry.Values = append(entry.Values,
+			gokeepasslib.ValueData{Key: "Title", Value: gokeepasslib.V{Content: title}},
+			gokeepasslib.ValueData{Key: "Password", Value: gokeepasslib.V{Content: "pw"}})
+		ref := binary.CreateReference("blob.bin")
+		ref.Value.ID = referenceID
+		if referenceID < 0 {
+			ref.Value.ID = binary.ID
+		}
+		entry.Binaries = append(entry.Binaries, ref)
+		root.Entries = append(root.Entries, entry)
+	}
 	db.Content.Root = &gokeepasslib.RootData{Groups: []gokeepasslib.Group{root}}
 	if err := db.LockProtectedEntries(); err != nil {
 		t.Fatal(err)
@@ -424,6 +429,31 @@ func TestKDBX4AttachmentWrittenByTheLibraryIsReturnedAsStored(t *testing.T) {
 	}
 	if v, err := s.Value("entry", "blob.bin"); err != nil || string(v.Data) != "YWJj" {
 		t.Errorf("attachment = %q, %v", v.Data, err)
+	}
+}
+
+func TestEntriesThatShareABinaryShareItsBytes(t *testing.T) {
+	// KeePass stores a binary once; a copy per entry would multiply the memory of a large attachment.
+	for _, kdbx3 := range []bool{false, true} {
+		content := bytes.Repeat([]byte("\x00\xff shared \x01"), 1000)
+		path := writeWithLibrary(t, kdbx3, content, -1, "one", "two", "three")
+		log, _ := logger()
+		s, err := Open(Options{Database: path, Password: password}, log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first []byte
+		for _, title := range []string{"one", "two", "three"} {
+			v, err := s.Value(title, "blob.bin")
+			if err != nil || !bytes.Equal(v.Data, content) {
+				t.Fatalf("kdbx3=%v %s: %d bytes, %v", kdbx3, title, len(v.Data), err)
+			}
+			if first == nil {
+				first = v.Data
+			} else if &first[0] != &v.Data[0] {
+				t.Errorf("kdbx3=%v %s: the attachment was copied instead of shared", kdbx3, title)
+			}
+		}
 	}
 }
 
