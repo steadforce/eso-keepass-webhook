@@ -64,16 +64,25 @@ func run() error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
+	// Shutdown closes the listener at once, so ListenAndServe returns while requests are still being
+	// answered: main has to wait for the shutdown to finish before it exits.
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shutdown)
+		if err := srv.Shutdown(shutdown); err != nil {
+			log.Error("shutdown did not finish cleanly", "error", err)
+		}
 	}()
 
 	log.Info("listening", "port", cfg.Port)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		stop()
+		<-drained
 		return err
 	}
+	<-drained
 	return nil
 }

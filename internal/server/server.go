@@ -27,8 +27,9 @@ type Lookup interface {
 func New(lookup Lookup, authToken func() string, log *slog.Logger) http.Handler {
 	h := &handler{lookup: lookup, authToken: authToken, log: log}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/secret", h.secret)
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { text(w, http.StatusOK, "ok") })
+	// A GET pattern also serves HEAD; other methods get 405, like the Python service did.
+	mux.HandleFunc("GET /v1/secret", h.secret)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { text(w, http.StatusOK, "ok") })
 	return mux
 }
 

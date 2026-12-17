@@ -198,6 +198,32 @@ func TestRotatedTokenTakesEffectAtOnce(t *testing.T) {
 	}
 }
 
+func TestOnlyGetAndHeadAreAllowed(t *testing.T) {
+	srv := newServer(t, func() string { return token })
+	for _, tt := range []struct {
+		method string
+		status int
+	}{{http.MethodGet, 200}, {http.MethodHead, 200}, {http.MethodPost, 405}, {http.MethodPut, 405}, {http.MethodDelete, 405}, {http.MethodPatch, 405}} {
+		req, err := http.NewRequest(tt.method, srv.URL+"/v1/secret?path=top&property=password", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != tt.status {
+			t.Errorf("%s: status %d, want %d", tt.method, resp.StatusCode, tt.status)
+		}
+		if tt.status == 405 && bytes.Contains(body, []byte("top-pass")) {
+			t.Errorf("%s: the secret is in the body of the 405", tt.method)
+		}
+	}
+}
+
 func TestHealthzNeedsNoToken(t *testing.T) {
 	srv := newServer(t, func() string { return token })
 	if resp, body := get(t, srv.URL+"/healthz", ""); resp.StatusCode != 200 || string(body) != "ok" {
