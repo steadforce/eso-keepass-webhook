@@ -41,6 +41,11 @@ env:
   # Trivy version of all scan and SBOM steps, kept up to date by Renovate (customManagers in renovate.json).
   # renovate: datasource=github-releases depName=aquasecurity/trivy
   SCANNER_TRIVY_VERSION: v0.77.0
+  # Versions of the Go tools of the test job, kept up to date by Renovate in the same way.
+  # renovate: datasource=github-releases depName=golangci/golangci-lint
+  GOLANGCI_LINT_VERSION: v2.16.0
+  # renovate: datasource=go depName=golang.org/x/vuln
+  GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
   test:
@@ -74,14 +79,27 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
+      # The newest patch release of the Go version in go.mod (and in the Dockerfile): govulncheck also reports the
+      # known vulnerabilities of the standard library, which patch releases fix.
+      - uses: actions/setup-go@v7.1.0
         with:
-          version: 0.13.15
-      - run: uv sync --locked
-      - run: uv run ruff check
-      - run: uv run ruff format --check
-      - run: uv run mypy
-      - run: uv run pytest
+          go-version: "1.26"
+          check-latest: true
+      - name: Check the formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [[ -n "$unformatted" ]]; then
+            echo "These files are not formatted, run gofmt -w:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+      - run: go vet ./...
+      - uses: golangci/golangci-lint-action@v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+      - run: go test -race ./...
+      # Fails for vulnerabilities in the code paths the service calls (modules and standard library).
+      - run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
 
   chart:
     runs-on: ubuntu-latest
@@ -176,8 +194,8 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: echo "ref=$(printf '%s\n' "$TAGS" | head -n 1)" >> "$GITHUB_OUTPUT"
       # The image that is scanned is the image that is pushed and signed: it is built once and scanned before the push.
-      # The scan covers the linux/amd64 build. The other platform only differs in the architecture-specific wheels, which are
-      # pinned by hash in uv.lock to the same versions, and shares the base image digest.
+      # The scan covers the linux/amd64 build. The other platform is built from the same source and go.sum with the same Go version
+      # and shares the base image digest.
       - name: Build the image to scan
         uses: docker/build-push-action@v7.4.0
         with:
@@ -191,7 +209,7 @@ jobs:
       # Fails the build for HIGH and CRITICAL vulnerabilities that have a fixed version, so such an image is never pushed.
       # Pull requests are only reported (exit code 0), otherwise the update that fixes the finding could not be merged.
       # Accepted findings go into .trivyignore (with a comment and an expiry date), which Trivy reads by itself.
-      # The scan covers the operating system packages and the Python libraries in /app.
+      # The scan covers the Go modules inside the binary and the Go version it was built with.
       # Pinned to commit SHAs: in March 2026 most version tags of trivy-action were rewritten to malicious commits.
       - name: Scan the image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -245,7 +263,7 @@ jobs:
             echo "A newer release exists: $newest. $TAG is older, so it would overwrite the shared image tags. Nothing was pushed." >&2
             exit 1
           fi
-      # The Dockerfile cross-resolves wheels on the host, so no QEMU is needed.
+      # The Dockerfile cross-compiles on the build host, so no QEMU is needed.
       - id: build
         uses: docker/build-push-action@v7.4.0
         with:
@@ -282,7 +300,7 @@ jobs:
             --certificate-identity-regexp "^https://github\.com/${GITHUB_REPOSITORY}/\.github/workflows/ci\.yaml@" \
             "$IMAGE_DIGEST" > /dev/null
           echo "Signed and verified \`$IMAGE_DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
-      # SBOM (CycloneDX) of the scanned linux/amd64 image: operating system packages and Python libraries.
+      # SBOM (CycloneDX) of the scanned linux/amd64 image: Go modules and the Go version of the binary.
       - name: Generate the SBOM
         if: github.event_name != 'pull_request'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
