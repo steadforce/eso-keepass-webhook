@@ -63,3 +63,30 @@ tests:
   asserts:
   - notExists:
       path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: keeps a fraction of the limit
+  set:
+    resources.limits.memory: 1.5Gi
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 1228MiB
+
+- it: rounds a fraction of Mi down
+  set:
+    resources.limits.memory: 256.5Mi
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 205MiB
+
+- it: renders without any resources
+  set:
+    resources: null
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]

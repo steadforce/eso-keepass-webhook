@@ -34,17 +34,18 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
 {{/*
-Value of GOMEMLIMIT, empty for none. "auto" takes goMemLimitPercent of the memory limit, which has to be in Mi or Gi.
+Value of GOMEMLIMIT, empty for none. "auto" takes goMemLimitPercent of the memory limit, which has to be in Mi or Gi
+(a fraction such as 1.5Gi is fine; the result is rounded down to whole MiB).
 */}}
 {{- define "eso-keepass-webhook.goMemLimit" -}}
 {{- $setting := toString .Values.goMemLimit -}}
 {{- if eq $setting "auto" -}}
-{{- $limit := toString ((.Values.resources.limits | default dict).memory | default "") -}}
-{{- $percent := int64 .Values.goMemLimitPercent -}}
-{{- if hasSuffix "Mi" $limit -}}
-{{- printf "%dMiB" (div (mul (int64 (trimSuffix "Mi" $limit)) $percent) 100) -}}
-{{- else if hasSuffix "Gi" $limit -}}
-{{- printf "%dMiB" (div (mul (mul (int64 (trimSuffix "Gi" $limit)) 1024) $percent) 100) -}}
+{{- $limit := toString (((.Values.resources | default dict).limits | default dict).memory | default "") -}}
+{{- $percent := float64 .Values.goMemLimitPercent -}}
+{{- if regexMatch "^[0-9]+(\\.[0-9]+)?(Mi|Gi)$" $limit -}}
+{{- $mib := float64 (trimSuffix "Mi" (trimSuffix "Gi" $limit)) -}}
+{{- if hasSuffix "Gi" $limit }}{{ $mib = mulf $mib 1024 }}{{ end -}}
+{{- printf "%dMiB" (int64 (floor (divf (mulf $mib $percent) 100))) -}}
 {{- end -}}
 {{- else if ne $setting "off" -}}
 {{- $setting -}}
