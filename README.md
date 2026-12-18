@@ -147,6 +147,15 @@ Secret; with `tls.caBundle` the CA is part of the `ClusterSecretStore` instead. 
 
 Without the chart, set `TLS_CERT_FILE` and `TLS_KEY_FILE` and give ESO an `https://` URL with `caBundle` or `caProvider`.
 
+Two things to know when you check the result:
+
+- A `ClusterSecretStore` can show `Ready` while ESO does not trust the webhook's certificate: with a wrong or missing CA the store
+  stays `Ready`, and every `ExternalSecret` that uses it fails with `x509: certificate signed by unknown authority`. Only a
+  synced `ExternalSecret` proves the setup.
+- On a fresh install the store can show `InvalidProviderConfig` for a while, because ESO validated it before the pod and its
+  certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. A sync wave on the
+  chart (`commonAnnotations`, for example `argocd.argoproj.io/sync-wave`) lets the webhook start before the store is applied.
+
 ## Security notes
 
 - Anyone holding the auth token can read **every** entry in the database. Use a database that
