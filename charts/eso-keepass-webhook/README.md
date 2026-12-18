@@ -10,28 +10,33 @@ entries from a KeePass database to the External Secrets Operator (ESO) webhook p
 - the webhook (Deployment and Service), with the database mounted from a Secret
 - an auth token, generated once by ESO
 - a `ClusterSecretStore` named `keepass`
+- optional HTTPS between ESO and the webhook (`tls`), with a certificate from cert-manager or from a Secret
 
 Requires ESO (tested with 2.12). The `ClusterSecretStore` and the auth token are only rendered when
-the cluster serves ESO's APIs.
+the cluster serves ESO's APIs. HTTPS needs a webhook release with TLS support (the Go-based releases).
 
 ## Install
 
 The chart mounts the database and its master password from an existing Secret:
 
 ```bash
-kubectl create namespace keepass
-kubectl -n keepass create secret generic keepass-database \
-  --from-file=database.kdbx=./secrets.kdbx --from-file=password=./password.txt
-helm install eso-keepass-webhook oci://ghcr.io/steadforce/charts/eso-keepass-webhook -n keepass
+ kubectl create namespace keepass
+ kubectl -n keepass create secret generic keepass-database \
+   --from-file=database.kdbx=./secrets.kdbx \
+   --from-file=password=./password.txt
+ helm install eso-keepass-webhook oci://ghcr.io/steadforce/charts/eso-keepass-webhook -n keepass
 ```
 
 The password or key file can also live in a Secret of its own (`credentials.secretName`), while the
 database comes from Git as below. A Secret is limited to 1 MiB, so keep the database small,
 attachments included.
 
-## Umbrella chart with Argo CD
+HTTPS, certificate renewal and CA rotation, and annotations per resource are described in the
+[project README](https://github.com/steadforce/eso-keepass-webhook#encrypt-the-traffic-tls).
 
-```
+## Umbrella Chart with Argo CD
+
+```text
 external-secrets-deployment/
 ├── Chart.yaml
 ├── values.yaml
@@ -53,7 +58,7 @@ dependencies:
   version: *appVersion
   repository: https://charts.external-secrets.io
 - name: eso-keepass-webhook
-  version: 0.1.0
+  version: 0.2.7   # a published chart version, see the releases of the project
   repository: oci://ghcr.io/steadforce/charts
   condition: eso-keepass-webhook.enabled
 ```
@@ -96,33 +101,51 @@ stringData:
 
 ## Development
 
-The chart can be linted locally with the `chart-testing` tool:
+Run all commands from the repository root. Lint the chart and run its unit tests with the versions of the CI
+pipeline:
 
 ```shell
-docker run --pull=always --rm -w /data -v $(pwd):/data quay.io/helmpack/chart-testing ct lint --charts "." --validate-maintainers=false
+ docker run \
+   -e HOME=/tmp \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/apps" \
+   -w /apps \
+   alpine/helm:4.3.0 lint --strict charts/eso-keepass-webhook
+ docker run \
+   -e HELM_CACHE_HOME=/tmp/helm/.config \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/apps" \
+   -w /apps \
+   helmunittest/helm-unittest:4.3.0-1.2.1 --strict charts/eso-keepass-webhook
 ```
 
-To test the chart locally, you can use the `helm chart-testing` tool helm-unittest:
+helm-unittest writes its report in the XUnit format when `-o` is given alone. For JUnit, add `-t JUnit`
+(the file `test-output.xml` is written to the repository root):
 
 ```shell
-docker run --pull=always -ti --rm -v "$(pwd):/apps" -u $(id -u) helmunittest/helm-unittest .
-```
-
-Or with output in JUnit format:
-
-```shell
-docker run --pull=always -ti --rm -v "$(pwd):/apps" -u $(id -u) helmunittest/helm-unittest -o test-output.xml .
+ docker run \
+   -e HELM_CACHE_HOME=/tmp/helm/.config \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/apps" \
+   -w /apps \
+   helmunittest/helm-unittest:4.3.0-1.2.1 -o test-output.xml -t JUnit --strict charts/eso-keepass-webhook
 ```
 
 Please note that you should **never change** the content of `README.md` as this file will be
 automatically generated from `README.md.gotmpl` by the build pipeline.
 
 [helm-docs](https://github.com/norwoodj/helm-docs) is used for auto-generating the documentation from the Helm chart.
-
-For development purposes you can also run the `helm-docs` generator locally in your terminal:
+To run the generator locally:
 
 ```shell
-docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/helm-docs:latest
+ docker run \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/helm-docs" \
+   jnorwood/helm-docs:v1.14.2
 ```
 
 ## Values
