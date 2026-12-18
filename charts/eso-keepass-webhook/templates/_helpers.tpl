@@ -32,3 +32,15 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- define "eso-keepass-webhook.authSecret" -}}
 {{- .Values.auth.existingSecret | default (printf "%s-auth" (include "eso-keepass-webhook.fullname" .)) -}}
 {{- end -}}
+
+{{- define "eso-keepass-webhook.portName" -}}
+{{- ternary "https" "http" (.Values.tls.enabled | default false) -}}
+{{- end -}}
+
+{{- define "eso-keepass-webhook.tlsSecret" -}}
+{{- if .Values.tls.certManager.enabled -}}
+{{- printf "%s-tls" (include "eso-keepass-webhook.fullname" .) -}}
+{{- else -}}
+{{- required "tls.secretName is required when tls.enabled is true and tls.certManager.enabled is false" .Values.tls.secretName -}}
+{{- end -}}
+{{- end -}}

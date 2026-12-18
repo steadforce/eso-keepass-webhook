@@ -97,6 +97,7 @@ spec:
 | `KDBX_KEYFILE` | Key file |
 | `KDBX_RELOAD_INTERVAL` | Seconds between checks for a changed database, password or key file, default `10` |
 | `AUTH_TOKEN_FILE` / `AUTH_TOKEN` | Bearer token clients must send (required); the file is re-read when it changes |
+| `TLS_CERT_FILE` / `TLS_KEY_FILE` | Certificate and key (PEM): serve HTTPS instead of HTTP. Both or none; the files are re-read when they change |
 | `PORT` | Listen port, default `8080` |
 | `LOG_LEVEL` | Default `INFO` |
 
@@ -108,6 +109,44 @@ Every load is logged with its duration. Use KDBX 4 with Argon2d (KeePassXC's def
 many rounds can take minutes to load. A database with Argon2id is rejected with an error that names it
 (change the key derivation function in KeePassXC under Database Settings, Security).
 
+## Encrypt the traffic (TLS)
+
+Set `tls.enabled=true` and the webhook serves HTTPS, the `ClusterSecretStore` calls `https://` and trusts the CA you name.
+Nothing else is needed in the cluster: no service mesh, and cert-manager only if you want it. The service reads a renewed
+certificate when its files change, so a renewal needs no restart. Pick where the certificate comes from:
+
+```yaml
+# 1. cert-manager with its own CA. The chart creates a self-signed Issuer, a CA Certificate and an Issuer in the
+#    release namespace; that CA signs only this webhook. No cluster-wide issuer is involved.
+tls:
+  enabled: true
+  certManager:
+    enabled: true
+```
+
+```yaml
+# 2. cert-manager with an issuer you already have. Add `caKey: ""` when ESO trusts its CA already (a public CA).
+tls:
+  enabled: true
+  certManager:
+    enabled: true
+    issuerRef: {name: company-issuer, kind: ClusterIssuer, group: cert-manager.io}
+```
+
+```yaml
+# 3. A Secret you manage with tls.crt and tls.key (and ca.crt), from any source.
+tls:
+  enabled: true
+  secretName: keepass-tls
+  # caBundle: "<PEM>"   # when the Secret has no ca.crt
+```
+
+The certificate covers the Service name (`<name>.<namespace>.svc`, with the shorter and `.cluster.local` forms; add more with
+`tls.certManager.extraDnsNames`). ESO reads the CA from the Secret (`tls.caKey`), so its controller must be allowed to read that
+Secret; with `tls.caBundle` the CA is part of the `ClusterSecretStore` instead. The Service and the container port are named `https`.
+
+Without the chart, set `TLS_CERT_FILE` and `TLS_KEY_FILE` and give ESO an `https://` URL with `caBundle` or `caProvider`.
+
 ## Security notes
 
 - Anyone holding the auth token can read **every** entry in the database. Use a database that
@@ -115,8 +154,9 @@ many rounds can take minutes to load. A database with Argon2id is rejected with 
 - The chart's NetworkPolicy lets only ESO's controller reach the webhook, and blocks all its
   outgoing traffic. It assumes ESO's defaults (namespace `external-secrets`); adjust
   `networkPolicy.from` otherwise, or ESO cannot reach the webhook.
-- Traffic between ESO and the webhook is plain HTTP. To encrypt it, use a CNI with encryption
-  or a service mesh with mTLS.
+- Traffic between ESO and the webhook is plain HTTP unless you turn on `tls` (next section). ESO cannot
+  present a client certificate, so TLS is one-way: it encrypts the traffic and lets ESO check the webhook,
+  and the auth token still identifies ESO. For mutual TLS use a service mesh.
 - Loading the database allocates the KDF's memory cost (KeePassXC default: 64 MiB). Raise the
   memory limit if your database uses a higher setting.
 

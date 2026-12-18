@@ -62,6 +62,38 @@ service:
   # -- Service port
   port: 8080
 
+tls:
+  # -- Serve HTTPS instead of HTTP and let the `ClusterSecretStore` call it over HTTPS. This encrypts the
+  # traffic between ESO and the webhook and lets ESO check that it talks to the webhook. ESO's webhook
+  # provider cannot present a client certificate, so this is one-way TLS: the auth token still identifies ESO.
+  # Needs a certificate: either `secretName` or `certManager.enabled`.
+  enabled: false
+  # -- Existing Secret with `tls.crt` and `tls.key` (and `ca.crt`, see `caKey`). Used when
+  # `certManager.enabled` is false. The service reads the files again when they change, so a renewed
+  # certificate needs no restart.
+  secretName: ""
+  # -- Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer.
+  # Set it to an empty string when the certificate comes from a CA that ESO trusts already (a public CA)
+  caKey: ca.crt
+  # -- CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret
+  caBundle: ""
+  certManager:
+    # -- Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster)
+    enabled: false
+    # For example:
+    #   issuerRef: {name: my-issuer, kind: ClusterIssuer, group: cert-manager.io}
+    # -- Issuer that signs the certificate. Empty: the chart creates its own CA in the release
+    # namespace (a self-signed `Issuer`, a CA `Certificate` and an `Issuer` that uses it), which signs nothing else
+    issuerRef: {}
+    # -- Lifetime of the certificate
+    duration: 2160h
+    # -- Renew this long before the certificate expires
+    renewBefore: 720h
+    # -- Lifetime of the chart's own CA (only without `issuerRef`)
+    caDuration: 87600h
+    # -- More DNS names for the certificate, besides the Service name
+    extraDnsNames: []
+
 networkPolicy:
   # -- Only let ESO's controller reach the webhook, and block all outgoing traffic (the webhook
   # needs none)

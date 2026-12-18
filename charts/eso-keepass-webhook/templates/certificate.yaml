@@ -1,0 +1,92 @@
+{{- if and .Values.tls.enabled .Values.tls.certManager.enabled }}
+{{- $fullname := include "eso-keepass-webhook.fullname" . }}
+{{- $ownCA := not .Values.tls.certManager.issuerRef }}
+{{- if $ownCA }}
+# The chart's own CA, in the release namespace: it signs the certificate of this webhook and nothing else.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-selfsigned
+  labels:
+    {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-ca
+  labels:
+    {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  isCA: true
+  commonName: {{ printf "%s-ca" $fullname | trunc 64 | trimSuffix "-" }}
+  secretName: {{ $fullname }}-ca
+  duration: {{ .Values.tls.certManager.caDuration }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ $fullname }}-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $fullname }}-ca
+  labels:
+    {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ca:
+    secretName: {{ $fullname }}-ca
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $fullname }}-tls
+  labels:
+    {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  secretName: {{ include "eso-keepass-webhook.tlsSecret" . }}
+  duration: {{ .Values.tls.certManager.duration }}
+  renewBefore: {{ .Values.tls.certManager.renewBefore }}
+  dnsNames:
+  - {{ $fullname }}
+  - {{ $fullname }}.{{ .Release.Namespace }}
+  - {{ $fullname }}.{{ .Release.Namespace }}.svc
+  - {{ $fullname }}.{{ .Release.Namespace }}.svc.cluster.local
+  {{- with .Values.tls.certManager.extraDnsNames }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+  usages: [digital signature, key encipherment, server auth]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    {{- if $ownCA }}
+    name: {{ $fullname }}-ca
+    kind: Issuer
+    group: cert-manager.io
+    {{- else }}
+    {{- toYaml .Values.tls.certManager.issuerRef | nindent 4 }}
+    {{- end }}
+{{- end }}

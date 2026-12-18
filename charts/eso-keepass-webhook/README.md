@@ -153,6 +153,16 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | replicaCount | int | `1` | Number of webhook pods |
 | resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | Resources. The KDF's memory cost (64 MiB by default in KeePassXC) is allocated on every (re)load: raise the limit for databases with a higher setting. |
 | service.port | int | `8080` | Service port |
+| tls.caBundle | string | `""` | CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret |
+| tls.caKey | string | `"ca.crt"` | Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer. Set it to an empty string when the certificate comes from a CA that ESO trusts already (a public CA) |
+| tls.certManager.caDuration | string | `"87600h"` | Lifetime of the chart's own CA (only without `issuerRef`) |
+| tls.certManager.duration | string | `"2160h"` | Lifetime of the certificate |
+| tls.certManager.enabled | bool | `false` | Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster) |
+| tls.certManager.extraDnsNames | list | `[]` | More DNS names for the certificate, besides the Service name |
+| tls.certManager.issuerRef | object | `{}` | Issuer that signs the certificate. Empty: the chart creates its own CA in the release namespace (a self-signed `Issuer`, a CA `Certificate` and an `Issuer` that uses it), which signs nothing else |
+| tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
+| tls.enabled | bool | `false` | Serve HTTPS instead of HTTP and let the `ClusterSecretStore` call it over HTTPS. This encrypts the traffic between ESO and the webhook and lets ESO check that it talks to the webhook. ESO's webhook provider cannot present a client certificate, so this is one-way TLS: the auth token still identifies ESO. Needs a certificate: either `secretName` or `certManager.enabled`. |
+| tls.secretName | string | `""` | Existing Secret with `tls.crt` and `tls.key` (and `ca.crt`, see `caKey`). Used when `certManager.enabled` is false. The service reads the files again when they change, so a renewed certificate needs no restart. |
 | tolerations | list | `[]` | Tolerations |
 
 ----------------------------------------------
