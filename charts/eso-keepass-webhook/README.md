@@ -58,7 +58,8 @@ clusterSecretStore:
 
 The NetworkPolicy of the chart allows ingress to the webhook only from pods labelled `app.kubernetes.io/name:
 external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), and allows no egress. If ESO runs in
-another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. Other
+another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. An empty
+`networkPolicy.from` list does not block anything: Kubernetes then allows ingress from all sources. Other
 NetworkPolicies that select the webhook pods add to this one: the chart's policy does not prevent what they allow.
 
 ## Memory
@@ -214,7 +215,7 @@ To run the generator locally:
 | image.tag | string | the chart's `appVersion` | Tag of the webhook image |
 | imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry |
 | networkPolicy.annotations | object | `{}` | Annotations for the NetworkPolicy only |
-| networkPolicy.enabled | bool | `true` | Create a NetworkPolicy: ingress only from `from`, no egress |
+| networkPolicy.enabled | bool | `true` | Create a NetworkPolicy: ingress from `from` (empty: all sources), no egress |
 | networkPolicy.from | list | ESO in `external-secrets` | Allowed sources; change if ESO's namespace or labels differ |
 | nodeSelector | object | `{}` | Node selector for the pods |
 | podAnnotations | object | `{}` | Pod annotations |
