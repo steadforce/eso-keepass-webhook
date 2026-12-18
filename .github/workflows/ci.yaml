@@ -83,7 +83,7 @@ jobs:
       # known vulnerabilities of the standard library, which patch releases fix.
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.26"
+          go-version: "1.27"
           check-latest: true
       - name: Check the formatting
         run: |
