@@ -37,7 +37,9 @@ HTTPS, certificate renewal and CA rotation, and annotations per resource are des
 ## Auth Token
 
 ESO generates the token once (a `Password` generator and an `ExternalSecret`). To use your own, set
-`auth.existingSecret` to a Secret with a `token` key and the label `external-secrets.io/type: webhook`.
+`auth.existingSecret` to the name of a Secret with a `token` key and the label `external-secrets.io/type: webhook`.
+The Secret has to be in the namespace of the release: the webhook mounts it there, and the `ClusterSecretStore` reads it
+from there.
 
 ## Who May Use the Store
 

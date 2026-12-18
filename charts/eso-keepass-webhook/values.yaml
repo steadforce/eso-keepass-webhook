@@ -74,7 +74,7 @@ service:
 tls:
   # -- Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release)
   enabled: false
-  # -- Existing Secret with `tls.crt`, `tls.key` and `ca.crt`; used without cert-manager
+  # -- Existing Secret with `tls.crt`, `tls.key` and optionally `ca.crt` (see `caKey`)
   secretName: ""
   # -- Key of the CA certificate that ESO trusts; empty: ESO trusts the issuer already
   caKey: ca.crt
@@ -103,7 +103,7 @@ networkPolicy:
   annotations: {}
   # -- Only let ESO's controller reach the webhook; block all outgoing traffic
   enabled: true
-  # -- Who may reach the webhook (`from` of the NetworkPolicy)
+  # -- Allowed sources; change if ESO's namespace or labels differ
   # @default -- ESO in `external-secrets`
   from:
   - namespaceSelector:

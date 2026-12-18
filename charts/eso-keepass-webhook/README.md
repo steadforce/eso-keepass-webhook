@@ -37,7 +37,9 @@ HTTPS, certificate renewal and CA rotation, and annotations per resource are des
 ## Auth Token
 
 ESO generates the token once (a `Password` generator and an `ExternalSecret`). To use your own, set
-`auth.existingSecret` to a Secret with a `token` key and the label `external-secrets.io/type: webhook`.
+`auth.existingSecret` to the name of a Secret with a `token` key and the label `external-secrets.io/type: webhook`.
+The Secret has to be in the namespace of the release: the webhook mounts it there, and the `ClusterSecretStore` reads it
+from there.
 
 ## Who May Use the Store
 
@@ -206,7 +208,7 @@ To run the generator locally:
 | imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry |
 | networkPolicy.annotations | object | `{}` | Annotations for the NetworkPolicy only |
 | networkPolicy.enabled | bool | `true` | Only let ESO's controller reach the webhook; block all outgoing traffic |
-| networkPolicy.from | list | ESO in `external-secrets` | Who may reach the webhook (`from` of the NetworkPolicy) |
+| networkPolicy.from | list | ESO in `external-secrets` | Allowed sources; change if ESO's namespace or labels differ |
 | nodeSelector | object | `{}` | Node selector for the pods |
 | podAnnotations | object | `{}` | Pod annotations |
 | replicaCount | int | `1` | Number of webhook pods |
@@ -223,7 +225,7 @@ To run the generator locally:
 | tls.certManager.issuerRef | object | `{}` | Issuer that signs it; empty: the chart creates its own namespaced CA |
 | tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
 | tls.enabled | bool | `false` | Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release) |
-| tls.secretName | string | `""` | Existing Secret with `tls.crt`, `tls.key` and `ca.crt`; used without cert-manager |
+| tls.secretName | string | `""` | Existing Secret with `tls.crt`, `tls.key` and optionally `ca.crt` (see `caKey`) |
 | tolerations | list | `[]` | Tolerations for the pods |
 
 ----------------------------------------------
