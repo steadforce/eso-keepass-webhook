@@ -101,7 +101,7 @@ spec:
 | `AUTH_TOKEN_FILE` / `AUTH_TOKEN` | Bearer token clients must send (required); the file is re-read when it changes |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | Certificate and key (PEM): serve HTTPS instead of HTTP. Both or none; the files are re-read when they change, so a renewed certificate needs no restart |
 | `PORT` | Listen port, default `8080` |
-| `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR`, and the Python names `CRITICAL`, `FATAL`, `NOTSET` |
+| `LOG_LEVEL` | Default `INFO` |
 
 At least one of password or key file is required. A trailing newline in secret files is ignored. As in KeePass, an
 empty password counts as no password, so a key-only database opens although the password file is empty.
@@ -111,6 +111,20 @@ version once it has loaded; until then, and if loading fails, the previous versi
 Every load is logged with its duration. Use KDBX 4 with Argon2d (KeePassXC's default): AES-KDF with
 many rounds can take minutes to load. A database with Argon2id is rejected with an error that names it
 (change the key derivation function in KeePassXC under Database Settings, Security).
+
+## Upgrading from the Python Version
+
+The Go service replaces the Python service (releases up to `v0.x`) in the `1.0.0` release, which is allowed to break
+compatibility. The API, the status codes and the environment variables are the same. These known differences can
+affect an existing deployment:
+
+- **Argon2id is refused.** The Python service opened databases with Argon2id; the Go service only reads Argon2d and
+  AES-KDF and stops with an error that names the problem. Change the key derivation function in KeePassXC (Database
+  Settings, Security) before the upgrade.
+- **`LOG_LEVEL` knows fewer names.** Python's `logging` also took `FATAL` and `NOTSET`; the Go service accepts `DEBUG`,
+  `INFO`, `WARN`/`WARNING` and `ERROR`/`CRITICAL`, and refuses to start with another name.
+- **An empty password next to a key file means key only**, as in KeePass. The Python service tried the empty string as
+  a password, so a key-only database failed there with an empty password file.
 
 ## Security notes
 

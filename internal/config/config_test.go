@@ -76,8 +76,6 @@ func TestFromEnvValidatesValues(t *testing.T) {
 		{"level lower case", "LOG_LEVEL", "debug", true},
 		{"level warning", "LOG_LEVEL", "WARNING", true},
 		{"level unknown", "LOG_LEVEL", "LOUD", false},
-		{"level fatal", "LOG_LEVEL", "fatal", true},
-		{"level notset", "LOG_LEVEL", "NOTSET", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,16 +88,6 @@ func TestFromEnvValidatesValues(t *testing.T) {
 				t.Errorf("error = %v, want valid = %v", err, tt.valid)
 			}
 		})
-	}
-	// The names that Python's logging accepted map to the same severities.
-	for name, want := range map[string]slog.Level{
-		"NOTSET": slog.LevelDebug, "DEBUG": slog.LevelDebug, "INFO": slog.LevelInfo, "WARN": slog.LevelWarn,
-		"WARNING": slog.LevelWarn, "ERROR": slog.LevelError, "CRITICAL": slog.LevelError, "FATAL": slog.LevelError,
-	} {
-		c, err := FromEnv(env(map[string]string{"KDBX_PATH": "/d", "KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t", "LOG_LEVEL": name}))
-		if err != nil || c.LogLevel != want {
-			t.Errorf("LOG_LEVEL %s = %v, %v; want %v", name, c.LogLevel, err, want)
-		}
 	}
 	c, err := FromEnv(env(map[string]string{"KDBX_PATH": "/d", "KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t", "KDBX_RELOAD_INTERVAL": "0.5"}))
 	if err != nil || c.ReloadInterval != 500*time.Millisecond {

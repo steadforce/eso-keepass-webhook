@@ -95,16 +95,16 @@ func orDefault(value, fallback string) string {
 
 func parseLevel(name string) (slog.Level, error) {
 	switch strings.ToUpper(name) {
-	case "DEBUG", "NOTSET": // the Python service passed the name to logging, where NOTSET lets everything through
+	case "DEBUG":
 		return slog.LevelDebug, nil
 	case "INFO":
 		return slog.LevelInfo, nil
 	case "WARNING", "WARN":
 		return slog.LevelWarn, nil
-	case "ERROR", "CRITICAL", "FATAL":
+	case "ERROR", "CRITICAL":
 		return slog.LevelError, nil
 	}
-	return 0, fmt.Errorf("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, CRITICAL, FATAL or NOTSET, got %q", name)
+	return 0, fmt.Errorf("LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR, got %q", name)
 }
 
 // SecretFile is a secret read from a file and read again whenever the file changes.
