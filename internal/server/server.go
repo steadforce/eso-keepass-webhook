@@ -30,7 +30,22 @@ func New(lookup Lookup, authToken func() string, log *slog.Logger) http.Handler 
 	// A GET pattern also serves HEAD; other methods get 405, like the Python service did.
 	mux.HandleFunc("GET /v1/secret", h.secret)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { text(w, http.StatusOK, "ok") })
+	// The Python service redirected the paths with a trailing slash. Without this a client with such a URL
+	// would get 404, which ESO takes as "secret missing" and a probe as "unhealthy".
+	redirectTrailingSlash(mux, "/v1/secret")
+	redirectTrailingSlash(mux, "/healthz")
 	return mux
+}
+
+// redirectTrailingSlash answers GET path+"/" (exactly that) with a 307 to path, keeping the query.
+func redirectTrailingSlash(mux *http.ServeMux, path string) {
+	mux.HandleFunc("GET "+path+"/{$}", func(w http.ResponseWriter, r *http.Request) {
+		target := path
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusTemporaryRedirect) //nolint:gosec // the target starts with a fixed path; client input only follows the "?"
+	})
 }
 
 type handler struct {

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/steadforce/eso-keepass-webhook/internal/store"
@@ -228,5 +229,77 @@ func TestHealthzNeedsNoToken(t *testing.T) {
 	srv := newServer(t, func() string { return token })
 	if resp, body := get(t, srv.URL+"/healthz", ""); resp.StatusCode != 200 || string(body) != "ok" {
 		t.Errorf("status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+func TestBrokenReferenceResponseDoesNotRepeatTheFieldText(t *testing.T) {
+	srv := newServer(t, func() string { return token })
+	resp, body := authorized(t, srv, "path=apps/postgres/broken&property=password")
+	if resp.StatusCode != 500 || strings.Contains(string(body), "{REF") || !strings.Contains(string(body), "field 'password' of entry 'apps/postgres/broken'") {
+		t.Errorf("status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+func TestTrailingSlashRedirectsLikeThePythonService(t *testing.T) {
+	srv := newServer(t, func() string { return token })
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, tt := range []struct{ request, location string }{
+		{"/v1/secret/?path=top&property=password", "/v1/secret?path=top&property=password"},
+		{"/healthz/", "/healthz"},
+	} {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+tt.request, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusTemporaryRedirect || resp.Header.Get("Location") != tt.location {
+			t.Errorf("%s: status %d, Location %q, want 307 to %q", tt.request, resp.StatusCode, resp.Header.Get("Location"), tt.location)
+		}
+	}
+	// A client that follows the redirect keeps its Authorization header and gets the value.
+	if r, body := get(t, srv.URL+"/v1/secret/?path=top&property=password", "Bearer "+token); r.StatusCode != 200 || string(body) != "top-pass" {
+		t.Errorf("followed: status %d, body %q", r.StatusCode, body)
+	}
+	if r, body := get(t, srv.URL+"/healthz/", ""); r.StatusCode != 200 || string(body) != "ok" {
+		t.Errorf("followed health check: status %d, body %q", r.StatusCode, body)
+	}
+	// Other paths below them stay unknown.
+	for _, path := range []string{"/v1/secret/other?path=top", "/healthz/other"} {
+		if r, _ := get(t, srv.URL+path, "Bearer "+token); r.StatusCode != 404 {
+			t.Errorf("%s: status %d, want 404", path, r.StatusCode)
+		}
+	}
+}
+
+// stubLookup serves fixed values, for tests whose input the KeePass fixtures do not hold.
+type stubLookup map[string]string
+
+func (l stubLookup) Fields(string) (map[string]string, error) { return l, nil }
+
+func (l stubLookup) Value(_, name string) (store.Value, error) {
+	return store.Value{Text: l[name]}, nil
+}
+
+func TestJSONKeepsHTMLCharactersAsTheyAre(t *testing.T) {
+	// Go's encoder writes < > & as \u003c \u003e \u0026 unless told not to; the Python service never did,
+	// and a password with these characters must reach the client unchanged, also when a parser is not involved.
+	const value = "a<b>&c\u2028"
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := httptest.NewServer(New(stubLookup{"password": value}, func() string { return token }, log))
+	t.Cleanup(srv.Close)
+	resp, body := authorized(t, srv, "path=any")
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if !bytes.Contains(body, []byte(`"a<b>&c`)) || bytes.Contains(body, []byte(`\u003c`)) || bytes.Contains(body, []byte(`\u0026`)) {
+		t.Errorf("body %q escapes HTML characters", body)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(body, &got); err != nil || got["password"] != value {
+		t.Errorf("decoded %q, %v", got["password"], err)
 	}
 }

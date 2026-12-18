@@ -69,7 +69,7 @@ func (s *Store) Fields(path string) (map[string]string, error) {
 	}
 	out := make(map[string]string, len(e.fields))
 	for name, value := range e.fields {
-		resolved, err := snap.resolve(value)
+		resolved, err := snap.resolve(value, fieldWhere(name, path))
 		if err != nil {
 			return nil, err
 		}
@@ -100,8 +100,12 @@ func (s *Store) Value(path, name string) (Value, error) {
 	if found[0].Binary {
 		return found[0], nil
 	}
-	text, err := snap.resolve(found[0].Text)
+	text, err := snap.resolve(found[0].Text, fieldWhere(name, path))
 	return Value{Text: text}, err
+}
+
+func fieldWhere(name, path string) string {
+	return fmt.Sprintf("field %s of entry %s", quote(name), quote(path))
 }
 
 // Watch calls Refresh every interval until ctx is done.
@@ -173,11 +177,18 @@ func (s *Store) load(verb string) (snap *snapshot, err error) {
 	}
 
 	db := gokeepasslib.NewDatabase()
+	// The key file is read here and handed over as bytes: the library's own path variants open the file and never close it.
+	var keyData []byte
+	if s.opts.Keyfile != "" {
+		if keyData, err = os.ReadFile(s.opts.Keyfile); err != nil {
+			return nil, fmt.Errorf("cannot read the key file: %w", err)
+		}
+	}
 	switch {
 	case password != "" && s.opts.Keyfile != "":
-		db.Credentials, err = gokeepasslib.NewPasswordAndKeyCredentials(password, s.opts.Keyfile)
+		db.Credentials, err = gokeepasslib.NewPasswordAndKeyDataCredentials(password, keyData)
 	case s.opts.Keyfile != "":
-		db.Credentials, err = gokeepasslib.NewKeyCredentials(s.opts.Keyfile)
+		db.Credentials, err = gokeepasslib.NewKeyDataCredentials(keyData)
 	default:
 		db.Credentials = gokeepasslib.NewPasswordCredentials(password)
 	}

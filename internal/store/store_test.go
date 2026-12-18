@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -164,7 +165,7 @@ func TestReferenceLoopIsBroken(t *testing.T) {
 	a := &entry{uuid: "aa", title: "a", password: "{REF:P@T:b}"}
 	b := &entry{uuid: "bb", title: "b", password: "{REF:P@T:a}"}
 	snap := &snapshot{all: []*entry{a, b}}
-	if _, err := snap.resolve(a.password); !errors.Is(err, ErrBrokenReference) {
+	if _, err := snap.resolve(a.password, "field 'password' of entry 'a'"); !errors.Is(err, ErrBrokenReference) {
 		t.Errorf("error = %v, want %v", err, ErrBrokenReference)
 	}
 }
@@ -476,5 +477,107 @@ func TestReloadKeepsThePreviousVersionWhenAnAttachmentIsBroken(t *testing.T) {
 	s.Refresh()
 	if got, err := s.Fields("top"); err != nil || got["password"] != "top-pass" {
 		t.Errorf("not serving the previous version: %v, %v", got, err)
+	}
+}
+
+func TestReferenceErrorsNameTheFieldAndNeverTheValue(t *testing.T) {
+	const secret = "S3CRET-PASSWORD"
+	where := "field 'password' of entry 'apps/db'"
+	known := &entry{uuid: "aa", title: "known", password: secret}
+	tests := []struct {
+		name  string
+		value string
+		all   []*entry
+	}{
+		{"broken reference", secret + "{REF:P@I:00000000000000000000000000000000}", nil},
+		// The text is already partly resolved when the depth limit is hit, so it holds other entries' secrets.
+		{"nested too deeply", "{REF:P@T:loop}" + secret, []*entry{known, {uuid: "bb", title: "loop", password: "{REF:P@T:loop}" + secret}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snap := &snapshot{all: append(tt.all, known)}
+			_, err := snap.resolve(tt.value, where)
+			if !errors.Is(err, ErrBrokenReference) {
+				t.Fatalf("error = %v, want %v", err, ErrBrokenReference)
+			}
+			if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "{REF") {
+				t.Errorf("error leaks the field text: %q", err)
+			}
+			if !strings.Contains(err.Error(), where) {
+				t.Errorf("error %q does not name %q", err, where)
+			}
+		})
+	}
+}
+
+func TestStoreErrorNamesTheBrokenField(t *testing.T) {
+	s, _ := openMain(t)
+	_, err := s.Value("apps/postgres/broken", "password")
+	if err == nil || !strings.Contains(err.Error(), "field 'password' of entry 'apps/postgres/broken'") || strings.Contains(err.Error(), "{REF") {
+		t.Errorf("Value error = %v", err)
+	}
+	if _, err = s.Fields("apps/postgres/broken"); err == nil || !strings.Contains(err.Error(), "of entry 'apps/postgres/broken'") || strings.Contains(err.Error(), "{REF") {
+		t.Errorf("Fields error = %v", err)
+	}
+}
+
+func openFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skip("needs /proc/self/fd")
+	}
+	return len(entries)
+}
+
+func TestReloadsWithAKeyfileDoNotLeakFileDescriptors(t *testing.T) {
+	dir := t.TempDir()
+	keyfile := filepath.Join(dir, "keyfile")
+	database := filepath.Join(dir, "keyonly.kdbx")
+	for path, name := range map[string]string{keyfile: "keyed.key", database: "keyonly.kdbx"} {
+		if err := os.WriteFile(path, fixture(t, name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, _ := logger()
+	s, err := Open(Options{Database: database, Keyfile: keyfile}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without a collection the finalizer of an unclosed file cannot hide a leak.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	before := openFiles(t)
+	for range 30 {
+		if _, err := s.load("reloaded"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := openFiles(t); after > before+3 {
+		t.Errorf("open files grew from %d to %d over 30 reloads", before, after)
+	}
+}
+
+// KeePass treats an empty password as no password. A key-only database therefore opens although the
+// password file is empty (the Python service tried the empty string as a password and failed).
+func TestEmptyPasswordWithKeyfileIsKeyOnly(t *testing.T) {
+	dir := t.TempDir()
+	keyfile := filepath.Join(dir, "keyfile")
+	database := filepath.Join(dir, "keyonly.kdbx")
+	passwordFile := filepath.Join(dir, "password")
+	for path, content := range map[string][]byte{
+		keyfile:      fixture(t, "keyed.key"),
+		database:     fixture(t, "keyonly.kdbx"),
+		passwordFile: []byte("\n"),
+	} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, _ := logger()
+	if _, err := Open(Options{Database: database, PasswordFile: passwordFile, Keyfile: keyfile}, log); err != nil {
+		t.Errorf("empty password file with a key file: %v", err)
+	}
+	if _, err := Open(Options{Database: database, Password: "", Keyfile: keyfile}, log); err != nil {
+		t.Errorf("empty password with a key file: %v", err)
 	}
 }
