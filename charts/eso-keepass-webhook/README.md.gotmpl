@@ -34,6 +34,36 @@ attachments included.
 HTTPS, certificate renewal and CA rotation, and annotations per resource are described in the
 [project README](https://github.com/steadforce/eso-keepass-webhook#encrypt-the-traffic-tls).
 
+## Auth Token
+
+ESO generates the token once (a `Password` generator and an `ExternalSecret`). To use your own, set
+`auth.existingSecret` to a Secret with a `token` key and the label `external-secrets.io/type: webhook`.
+
+## Who May Use the Store
+
+By default every namespace can use the `ClusterSecretStore`, and with it read every entry of the database. Limit it
+with `clusterSecretStore.conditions` (ESO's `spec.conditions`), for example:
+
+```yaml
+clusterSecretStore:
+  conditions:
+    - namespaces: [team-a]
+    - namespaceSelector:
+        matchLabels: {keepass.example.com/allowed: "true"}
+```
+
+## Memory
+
+Loading the database allocates the memory cost of its key derivation (64 MiB by default in KeePassXC) on every
+(re)load, so raise `resources.limits.memory` for a database with a higher setting.
+
+`goMemLimit` sets the soft memory limit of the Go runtime (`GOMEMLIMIT`) as a safety net below the container limit:
+the garbage collector works harder before the container is killed. It cannot shrink what a load needs.
+
+- `auto` (the default) uses `goMemLimitPercent` (80) of `resources.limits.memory`, if that is given in `Mi` or `Gi`.
+- `off` (or `false`) leaves it unset.
+- Any other value, for example `200MiB`, is used as it is.
+
 ## Umbrella Chart with Argo CD
 
 ```text

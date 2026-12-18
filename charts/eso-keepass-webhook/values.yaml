@@ -1,7 +1,7 @@
 image:
-  # -- Webhook image
+  # -- Webhook image repository
   repository: ghcr.io/steadforce/eso-keepass-webhook
-  # -- Image tag
+  # -- Tag of the webhook image
   # @default -- the chart's `appVersion`
   tag: ""
   # -- Image pull policy
@@ -13,9 +13,7 @@ imagePullSecrets: []
 # -- Number of webhook pods
 replicaCount: 1
 
-# -- Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the
-# chart after ESO is running. The annotations of one kind of resource (`deployment.annotations`,
-# `service.annotations`, ...) are added to these and win when both set the same key.
+# -- Annotations for every resource; per-kind `annotations` win on a clash
 commonAnnotations: {}
 # -- Labels for every resource
 commonLabels: {}
@@ -39,21 +37,20 @@ credentials:
   # -- Existing Secret with the master password and/or key file
   # @default -- `database.secretName`
   secretName: ""
-  # -- Key of the master password; empty when the database only uses a key file
+  # -- Key of the master password; empty if only a key file is used
   passwordKey: password
-  # -- Key of a key file
+  # -- Key of the key file
   keyfileKey: ""
 
 auth:
-  # -- Annotations for the generated auth token (its `Password` generator and `ExternalSecret`)
+  # -- Annotations for the generated auth token (`Password` and `ExternalSecret`)
   annotations: {}
-  # -- Existing Secret with the auth token: a `token` key and the label
-  # `external-secrets.io/type: webhook`
+  # -- Existing Secret with the auth token, see the chart README
   # @default -- generated once by ESO
   existingSecret: ""
 
 clusterSecretStore:
-  # -- Create a `ClusterSecretStore`. Only rendered when the cluster serves ESO's API.
+  # -- Create a `ClusterSecretStore` (only if the cluster serves ESO's API)
   enabled: true
   # -- Name of the `ClusterSecretStore`
   name: keepass
@@ -61,8 +58,7 @@ clusterSecretStore:
   #   - namespaces: [team-a]
   #   - namespaceSelector:
   #       matchLabels: { keepass.example.com/allowed: "true" }
-  # -- Namespaces that may use the store (ESO's `spec.conditions`). By default every namespace
-  # can, and with it read every entry of the database.
+  # -- Who may use the store (ESO `spec.conditions`); empty: every namespace
   conditions: []
   # For example, to apply the store after the webhook is running (the chart itself in wave 100):
   #   annotations: {argocd.argoproj.io/sync-wave: "101"}
@@ -70,34 +66,26 @@ clusterSecretStore:
   annotations: {}
 
 service:
-  # -- Service port
+  # -- Port of the Service and the container
   port: 8080
   # -- Annotations for the Service only
   annotations: {}
 
 tls:
-  # -- Serve HTTPS instead of HTTP and let the `ClusterSecretStore` call it over HTTPS. This encrypts the
-  # traffic between ESO and the webhook and lets ESO check that it talks to the webhook. ESO's webhook
-  # provider cannot present a client certificate, so this is one-way TLS: the auth token still identifies ESO.
-  # Needs a certificate: either `secretName` or `certManager.enabled`, and a webhook release with TLS support
-  # (the Go-based releases; the older Python releases ignore it).
+  # -- Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release)
   enabled: false
-  # -- Existing Secret with `tls.crt` and `tls.key` (and `ca.crt`, see `caKey`). Used when
-  # `certManager.enabled` is false. The service reads the files again when they change, so a renewed
-  # certificate needs no restart.
+  # -- Existing Secret with `tls.crt`, `tls.key` and `ca.crt`; used without cert-manager
   secretName: ""
-  # -- Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer.
-  # Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name)
+  # -- Key of the CA certificate that ESO trusts; empty: ESO trusts the issuer already
   caKey: ca.crt
-  # -- CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret
+  # -- PEM CA certificate for ESO to trust, instead of `caKey`
   caBundle: ""
   certManager:
-    # -- Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster)
+    # -- Let cert-manager issue the certificate (needs its CRDs)
     enabled: false
     # For example:
     #   issuerRef: {name: my-issuer, kind: ClusterIssuer, group: cert-manager.io}
-    # -- Issuer that signs the certificate. Empty: the chart creates its own CA in the release
-    # namespace (a self-signed `Issuer`, a CA `Certificate` and an `Issuer` that uses it), which signs nothing else
+    # -- Issuer that signs it; empty: the chart creates its own namespaced CA
     issuerRef: {}
     # -- Lifetime of the certificate
     duration: 2160h
@@ -113,11 +101,10 @@ tls:
 networkPolicy:
   # -- Annotations for the NetworkPolicy only
   annotations: {}
-  # -- Only let ESO's controller reach the webhook, and block all outgoing traffic (the webhook
-  # needs none)
+  # -- Only let ESO's controller reach the webhook; block all outgoing traffic
   enabled: true
-  # -- Who may reach the webhook (the NetworkPolicy's `from`): ESO's controller in the
-  # `external-secrets` namespace. Change it if ESO runs elsewhere or with other labels.
+  # -- Who may reach the webhook (`from` of the NetworkPolicy)
+  # @default -- ESO in `external-secrets`
   from:
   - namespaceSelector:
       matchLabels:
@@ -126,8 +113,8 @@ networkPolicy:
       matchLabels:
         app.kubernetes.io/name: external-secrets
 
-# -- Resources. The KDF's memory cost (64 MiB by default in KeePassXC) is allocated on every
-# (re)load: raise the limit for databases with a higher setting.
+# -- Pod resources, see "Memory" in the chart README
+# @default -- 10m CPU, 96Mi memory (limit 256Mi)
 resources:
   requests:
     cpu: 10m
@@ -135,19 +122,16 @@ resources:
   limits:
     memory: 256Mi
 
-# -- Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage
-# collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost),
-# so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is
-# given in `Mi` or `Gi`), `off` (or `false`) leaves it unset, anything else (for example `200MiB`) is used as it is.
+# -- Go runtime memory limit: `auto`, `off` or a value, see the chart README
 goMemLimit: auto
 # -- Share of `resources.limits.memory` that `goMemLimit: auto` uses
 goMemLimitPercent: 80
 
 # -- Pod annotations
 podAnnotations: {}
-# -- Node selector
+# -- Node selector for the pods
 nodeSelector: {}
-# -- Tolerations
+# -- Tolerations for the pods
 tolerations: []
-# -- Affinity
+# -- Affinity rules for the pods
 affinity: {}

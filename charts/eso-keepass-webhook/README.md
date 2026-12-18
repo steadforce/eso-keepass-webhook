@@ -34,6 +34,36 @@ attachments included.
 HTTPS, certificate renewal and CA rotation, and annotations per resource are described in the
 [project README](https://github.com/steadforce/eso-keepass-webhook#encrypt-the-traffic-tls).
 
+## Auth Token
+
+ESO generates the token once (a `Password` generator and an `ExternalSecret`). To use your own, set
+`auth.existingSecret` to a Secret with a `token` key and the label `external-secrets.io/type: webhook`.
+
+## Who May Use the Store
+
+By default every namespace can use the `ClusterSecretStore`, and with it read every entry of the database. Limit it
+with `clusterSecretStore.conditions` (ESO's `spec.conditions`), for example:
+
+```yaml
+clusterSecretStore:
+  conditions:
+    - namespaces: [team-a]
+    - namespaceSelector:
+        matchLabels: {keepass.example.com/allowed: "true"}
+```
+
+## Memory
+
+Loading the database allocates the memory cost of its key derivation (64 MiB by default in KeePassXC) on every
+(re)load, so raise `resources.limits.memory` for a database with a higher setting.
+
+`goMemLimit` sets the soft memory limit of the Go runtime (`GOMEMLIMIT`) as a safety net below the container limit:
+the garbage collector works harder before the container is killed. It cannot shrink what a load needs.
+
+- `auto` (the default) uses `goMemLimitPercent` (80) of `resources.limits.memory`, if that is given in `Mi` or `Gi`.
+- `off` (or `false`) leaves it unset.
+- Any other value, for example `200MiB`, is used as it is.
+
 ## Umbrella Chart with Argo CD
 
 ```text
@@ -152,49 +182,49 @@ To run the generator locally:
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| affinity | object | `{}` | Affinity |
-| auth.annotations | object | `{}` | Annotations for the generated auth token (its `Password` generator and `ExternalSecret`) |
-| auth.existingSecret | string | generated once by ESO | Existing Secret with the auth token: a `token` key and the label `external-secrets.io/type: webhook` |
+| affinity | object | `{}` | Affinity rules for the pods |
+| auth.annotations | object | `{}` | Annotations for the generated auth token (`Password` and `ExternalSecret`) |
+| auth.existingSecret | string | generated once by ESO | Existing Secret with the auth token, see the chart README |
 | clusterSecretStore.annotations | object | `{}` | Annotations for the `ClusterSecretStore` only |
-| clusterSecretStore.conditions | list | `[]` | Namespaces that may use the store (ESO's `spec.conditions`). By default every namespace can, and with it read every entry of the database. |
-| clusterSecretStore.enabled | bool | `true` | Create a `ClusterSecretStore`. Only rendered when the cluster serves ESO's API. |
+| clusterSecretStore.conditions | list | `[]` | Who may use the store (ESO `spec.conditions`); empty: every namespace |
+| clusterSecretStore.enabled | bool | `true` | Create a `ClusterSecretStore` (only if the cluster serves ESO's API) |
 | clusterSecretStore.name | string | `"keepass"` | Name of the `ClusterSecretStore` |
-| commonAnnotations | object | `{}` | Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the chart after ESO is running. The annotations of one kind of resource (`deployment.annotations`, `service.annotations`, ...) are added to these and win when both set the same key. |
+| commonAnnotations | object | `{}` | Annotations for every resource; per-kind `annotations` win on a clash |
 | commonLabels | object | `{}` | Labels for every resource |
-| credentials.keyfileKey | string | `""` | Key of a key file |
-| credentials.passwordKey | string | `"password"` | Key of the master password; empty when the database only uses a key file |
+| credentials.keyfileKey | string | `""` | Key of the key file |
+| credentials.passwordKey | string | `"password"` | Key of the master password; empty if only a key file is used |
 | credentials.secretName | string | `database.secretName` | Existing Secret with the master password and/or key file |
 | database.databaseKey | string | `"database.kdbx"` | Key of the database in that Secret |
 | database.reloadInterval | int | `10` | Seconds between checks for a changed database, password or key file |
 | database.secretName | string | `"keepass-database"` | Existing Secret with the `.kdbx` file |
 | deployment.annotations | object | `{}` | Annotations for the Deployment only |
-| goMemLimit | string | `"auto"` | Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost), so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is given in `Mi` or `Gi`), `off` (or `false`) leaves it unset, anything else (for example `200MiB`) is used as it is. |
+| goMemLimit | string | `"auto"` | Go runtime memory limit: `auto`, `off` or a value, see the chart README |
 | goMemLimitPercent | int | `80` | Share of `resources.limits.memory` that `goMemLimit: auto` uses |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
-| image.repository | string | `"ghcr.io/steadforce/eso-keepass-webhook"` | Webhook image |
-| image.tag | string | the chart's `appVersion` | Image tag |
+| image.repository | string | `"ghcr.io/steadforce/eso-keepass-webhook"` | Webhook image repository |
+| image.tag | string | the chart's `appVersion` | Tag of the webhook image |
 | imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry |
 | networkPolicy.annotations | object | `{}` | Annotations for the NetworkPolicy only |
-| networkPolicy.enabled | bool | `true` | Only let ESO's controller reach the webhook, and block all outgoing traffic (the webhook needs none) |
-| networkPolicy.from | list | `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"external-secrets"}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"external-secrets"}}}]` | Who may reach the webhook (the NetworkPolicy's `from`): ESO's controller in the `external-secrets` namespace. Change it if ESO runs elsewhere or with other labels. |
-| nodeSelector | object | `{}` | Node selector |
+| networkPolicy.enabled | bool | `true` | Only let ESO's controller reach the webhook; block all outgoing traffic |
+| networkPolicy.from | list | ESO in `external-secrets` | Who may reach the webhook (`from` of the NetworkPolicy) |
+| nodeSelector | object | `{}` | Node selector for the pods |
 | podAnnotations | object | `{}` | Pod annotations |
 | replicaCount | int | `1` | Number of webhook pods |
-| resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | Resources. The KDF's memory cost (64 MiB by default in KeePassXC) is allocated on every (re)load: raise the limit for databases with a higher setting. |
+| resources | object | 10m CPU, 96Mi memory (limit 256Mi) | Pod resources, see "Memory" in the chart README |
 | service.annotations | object | `{}` | Annotations for the Service only |
-| service.port | int | `8080` | Service port |
-| tls.caBundle | string | `""` | CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret |
-| tls.caKey | string | `"ca.crt"` | Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer. Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name) |
+| service.port | int | `8080` | Port of the Service and the container |
+| tls.caBundle | string | `""` | PEM CA certificate for ESO to trust, instead of `caKey` |
+| tls.caKey | string | `"ca.crt"` | Key of the CA certificate that ESO trusts; empty: ESO trusts the issuer already |
 | tls.certManager.annotations | object | `{}` | Annotations for the cert-manager `Issuer`s and `Certificate`s only |
 | tls.certManager.caDuration | string | `"87600h"` | Lifetime of the chart's own CA (only without `issuerRef`) |
 | tls.certManager.duration | string | `"2160h"` | Lifetime of the certificate |
-| tls.certManager.enabled | bool | `false` | Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster) |
+| tls.certManager.enabled | bool | `false` | Let cert-manager issue the certificate (needs its CRDs) |
 | tls.certManager.extraDnsNames | list | `[]` | More DNS names for the certificate, besides the Service name |
-| tls.certManager.issuerRef | object | `{}` | Issuer that signs the certificate. Empty: the chart creates its own CA in the release namespace (a self-signed `Issuer`, a CA `Certificate` and an `Issuer` that uses it), which signs nothing else |
+| tls.certManager.issuerRef | object | `{}` | Issuer that signs it; empty: the chart creates its own namespaced CA |
 | tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
-| tls.enabled | bool | `false` | Serve HTTPS instead of HTTP and let the `ClusterSecretStore` call it over HTTPS. This encrypts the traffic between ESO and the webhook and lets ESO check that it talks to the webhook. ESO's webhook provider cannot present a client certificate, so this is one-way TLS: the auth token still identifies ESO. Needs a certificate: either `secretName` or `certManager.enabled`, and a webhook release with TLS support (the Go-based releases; the older Python releases ignore it). |
-| tls.secretName | string | `""` | Existing Secret with `tls.crt` and `tls.key` (and `ca.crt`, see `caKey`). Used when `certManager.enabled` is false. The service reads the files again when they change, so a renewed certificate needs no restart. |
-| tolerations | list | `[]` | Tolerations |
+| tls.enabled | bool | `false` | Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release) |
+| tls.secretName | string | `""` | Existing Secret with `tls.crt`, `tls.key` and `ca.crt`; used without cert-manager |
+| tolerations | list | `[]` | Tolerations for the pods |
 
 ----------------------------------------------
 Autogenerated from chart metadata using [helm-docs v1.14.2](https://github.com/norwoodj/helm-docs/releases/v1.14.2)
