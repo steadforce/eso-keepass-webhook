@@ -74,16 +74,15 @@ clusterSecretStore:
 
 ## Network Policy
 
-The NetworkPolicy of the chart allows ingress to the webhook only from pods labelled `app.kubernetes.io/name:
+The NetworkPolicy of the chart allows ingress to the webhook from the pods labelled `app.kubernetes.io/name:
 external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), and allows no egress. If ESO runs in
 another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. The list must
-not be empty: the chart fails to render then. To create no policy at all, set `networkPolicy.enabled: false`. Other
-NetworkPolicies that select the webhook pods add to this one: the chart's policy does not prevent what they allow.
+not be empty: the chart fails to render then. To create no policy at all, set `networkPolicy.enabled: false`.
 
-The kubelet's liveness and readiness probes come from the node of the pod. Network plugins usually let that traffic
-through, and the probes passed with this policy on Calico (Canal) and on the built-in controller of k3s, but it
-depends on the plugin. If the pod never becomes Ready once the policy exists, check how your plugin treats traffic
-from the node.
+Kubernetes NetworkPolicy always allows traffic to and from the node where a pod runs, and a policy cannot block it.
+So the kubelet's probes need no entry in `networkPolicy.from`, and anything that runs on the webhook's own node can
+still connect, so the bearer token remains the access control. Other NetworkPolicies that select the webhook pods
+add to this one: the chart's policy does not prevent what they allow.
 
 ## Memory
 
