@@ -58,8 +58,8 @@ clusterSecretStore:
 
 The NetworkPolicy of the chart allows ingress to the webhook only from pods labelled `app.kubernetes.io/name:
 external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), and allows no egress. If ESO runs in
-another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. An empty
-`networkPolicy.from` list does not block anything: Kubernetes then allows ingress from all sources. Other
+another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. The list must
+not be empty: the chart fails to render then. To create no policy at all, set `networkPolicy.enabled: false`. Other
 NetworkPolicies that select the webhook pods add to this one: the chart's policy does not prevent what they allow.
 
 ## Memory

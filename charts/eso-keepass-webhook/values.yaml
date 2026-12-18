@@ -101,7 +101,7 @@ tls:
 networkPolicy:
   # -- Annotations for the NetworkPolicy only
   annotations: {}
-  # -- Create a NetworkPolicy: ingress from `from` (empty: all sources), no egress
+  # -- Create a NetworkPolicy: ingress from `from` (not empty), no egress
   enabled: true
   # -- Allowed sources; change if ESO's namespace or labels differ
   # @default -- ESO in `external-secrets`
