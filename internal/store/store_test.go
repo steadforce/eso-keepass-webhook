@@ -164,7 +164,7 @@ func TestReferenceLoopIsBroken(t *testing.T) {
 	a := &entry{uuid: "aa", title: "a", password: "{REF:P@T:b}"}
 	b := &entry{uuid: "bb", title: "b", password: "{REF:P@T:a}"}
 	snap := &snapshot{all: []*entry{a, b}}
-	if _, err := snap.resolve(a.password); !errors.Is(err, ErrBrokenReference) {
+	if _, err := snap.resolve(a.password, "field 'password' of entry 'a'"); !errors.Is(err, ErrBrokenReference) {
 		t.Errorf("error = %v, want %v", err, ErrBrokenReference)
 	}
 }
@@ -476,5 +476,46 @@ func TestReloadKeepsThePreviousVersionWhenAnAttachmentIsBroken(t *testing.T) {
 	s.Refresh()
 	if got, err := s.Fields("top"); err != nil || got["password"] != "top-pass" {
 		t.Errorf("not serving the previous version: %v, %v", got, err)
+	}
+}
+
+func TestReferenceErrorsNameTheFieldAndNeverTheValue(t *testing.T) {
+	const secret = "S3CRET-PASSWORD"
+	where := "field 'password' of entry 'apps/db'"
+	known := &entry{uuid: "aa", title: "known", password: secret}
+	tests := []struct {
+		name  string
+		value string
+		all   []*entry
+	}{
+		{"broken reference", secret + "{REF:P@I:00000000000000000000000000000000}", nil},
+		// The text is already partly resolved when the depth limit is hit, so it holds other entries' secrets.
+		{"nested too deeply", "{REF:P@T:loop}" + secret, []*entry{known, {uuid: "bb", title: "loop", password: "{REF:P@T:loop}" + secret}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			snap := &snapshot{all: append(tt.all, known)}
+			_, err := snap.resolve(tt.value, where)
+			if !errors.Is(err, ErrBrokenReference) {
+				t.Fatalf("error = %v, want %v", err, ErrBrokenReference)
+			}
+			if strings.Contains(err.Error(), secret) || strings.Contains(err.Error(), "{REF") {
+				t.Errorf("error leaks the field text: %q", err)
+			}
+			if !strings.Contains(err.Error(), where) {
+				t.Errorf("error %q does not name %q", err, where)
+			}
+		})
+	}
+}
+
+func TestStoreErrorNamesTheBrokenField(t *testing.T) {
+	s, _ := openMain(t)
+	_, err := s.Value("apps/postgres/broken", "password")
+	if err == nil || !strings.Contains(err.Error(), "field 'password' of entry 'apps/postgres/broken'") || strings.Contains(err.Error(), "{REF") {
+		t.Errorf("Value error = %v", err)
+	}
+	if _, err = s.Fields("apps/postgres/broken"); err == nil || !strings.Contains(err.Error(), "of entry 'apps/postgres/broken'") || strings.Contains(err.Error(), "{REF") {
+		t.Errorf("Fields error = %v", err)
 	}
 }

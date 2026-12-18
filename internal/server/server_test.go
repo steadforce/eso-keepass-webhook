@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/steadforce/eso-keepass-webhook/internal/store"
@@ -227,6 +228,14 @@ func TestOnlyGetAndHeadAreAllowed(t *testing.T) {
 func TestHealthzNeedsNoToken(t *testing.T) {
 	srv := newServer(t, func() string { return token })
 	if resp, body := get(t, srv.URL+"/healthz", ""); resp.StatusCode != 200 || string(body) != "ok" {
+		t.Errorf("status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+func TestBrokenReferenceResponseDoesNotRepeatTheFieldText(t *testing.T) {
+	srv := newServer(t, func() string { return token })
+	resp, body := authorized(t, srv, "path=apps/postgres/broken&property=password")
+	if resp.StatusCode != 500 || strings.Contains(string(body), "{REF") || !strings.Contains(string(body), "field 'password' of entry 'apps/postgres/broken'") {
 		t.Errorf("status %d, body %q", resp.StatusCode, body)
 	}
 }

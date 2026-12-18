@@ -174,8 +174,9 @@ var referencePattern = regexp.MustCompile(`\{REF:([TUPANI])@([TUPANI]):([^}]+)\}
 
 // resolve replaces KeePass field references like {REF:P@I:<uuid>} with their values, like
 // KeePass does: the first entry whose field equals the search value wins. Text that only looks
-// like a reference stays as it is.
-func (s *snapshot) resolve(value string) (string, error) {
+// like a reference stays as it is. where names the field for error messages: an error never
+// contains the text itself, because the text may be a password and errors end up in logs.
+func (s *snapshot) resolve(value, where string) (string, error) {
 	for range maxReferenceDepth {
 		if !referencePattern.MatchString(value) {
 			return value, nil
@@ -196,12 +197,12 @@ func (s *snapshot) resolve(value string) (string, error) {
 			return resolved
 		})
 		if broken {
-			return "", &lookupError{ErrBrokenReference, "broken field reference in " + quote(value)}
+			return "", &lookupError{ErrBrokenReference, "broken field reference in " + where}
 		}
 		value = next
 	}
 	if referencePattern.MatchString(value) {
-		return "", &lookupError{ErrBrokenReference, "field references nested too deeply in " + quote(value)}
+		return "", &lookupError{ErrBrokenReference, "field references nested too deeply in " + where}
 	}
 	return value, nil
 }
