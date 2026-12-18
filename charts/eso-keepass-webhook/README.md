@@ -54,6 +54,12 @@ clusterSecretStore:
         matchLabels: {keepass.example.com/allowed: "true"}
 ```
 
+## Network Policy
+
+By default the NetworkPolicy lets only pods labelled `app.kubernetes.io/name: external-secrets` in the namespace
+`external-secrets` reach the webhook, and blocks all outgoing traffic. If ESO runs in another namespace or with other pod
+labels, set `networkPolicy.from` (the NetworkPolicy's `from`), or ESO cannot reach the webhook.
+
 ## Memory
 
 Loading the database allocates the memory cost of its key derivation (64 MiB by default in KeePassXC) on every
@@ -225,7 +231,7 @@ To run the generator locally:
 | tls.certManager.issuerRef | object | `{}` | Issuer that signs it; empty: the chart creates its own namespaced CA |
 | tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
 | tls.enabled | bool | `false` | Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release) |
-| tls.secretName | string | `""` | Secret with `tls.crt`, `tls.key` and the CA at `caKey` (see there for exceptions) |
+| tls.secretName | string | `""` | Certificate Secret when cert-manager is off: `tls.crt`, `tls.key`, CA at `caKey` |
 | tolerations | list | `[]` | Tolerations for the pods |
 
 ----------------------------------------------
