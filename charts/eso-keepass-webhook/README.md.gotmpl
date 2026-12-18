@@ -79,10 +79,11 @@ external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), an
 another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. The list must
 not be empty: the chart fails to render then. To create no policy at all, set `networkPolicy.enabled: false`.
 
-Kubernetes NetworkPolicy always allows traffic to and from the node where a pod runs, and a policy cannot block it.
-So the kubelet's probes need no entry in `networkPolicy.from`, and anything that runs on the webhook's own node can
-still connect, so the bearer token remains the access control. Other NetworkPolicies that select the webhook pods
-add to this one: the chart's policy does not prevent what they allow.
+Kubernetes NetworkPolicy always allows traffic that comes from the node where the webhook pod runs, and a policy
+cannot block it. So the kubelet's probes need no entry in `networkPolicy.from`, and processes on that node
+(including pods that use the host network) can still connect, while ordinary pods on the same node are subject to
+the policy. The bearer token remains the access control. Other NetworkPolicies that select the webhook pods add to
+this one: the chart's policy does not prevent what they allow.
 
 ## Memory
 
