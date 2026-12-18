@@ -52,3 +52,15 @@ disables it as well. "auto" takes goMemLimitPercent of the memory limit, which h
 {{- $setting -}}
 {{- end -}}
 {{- end }}
+
+{{- define "eso-keepass-webhook.portName" -}}
+{{- ternary "https" "http" (.Values.tls.enabled | default false) -}}
+{{- end -}}
+
+{{- define "eso-keepass-webhook.tlsSecret" -}}
+{{- if .Values.tls.certManager.enabled -}}
+{{- printf "%s-tls" (include "eso-keepass-webhook.fullname" .) -}}
+{{- else -}}
+{{- required "tls.secretName is required when tls.enabled is true and tls.certManager.enabled is false" .Values.tls.secretName -}}
+{{- end -}}
+{{- end -}}
