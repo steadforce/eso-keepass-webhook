@@ -74,7 +74,7 @@ tls:
   # certificate needs no restart.
   secretName: ""
   # -- Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer.
-  # Set it to an empty string when the certificate comes from a CA that ESO trusts already (a public CA)
+  # Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name)
   caKey: ca.crt
   # -- CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret
   caBundle: ""

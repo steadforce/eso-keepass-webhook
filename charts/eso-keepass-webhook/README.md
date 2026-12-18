@@ -156,7 +156,7 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | Resources. The KDF's memory cost (64 MiB by default in KeePassXC) is allocated on every (re)load: raise the limit for databases with a higher setting. |
 | service.port | int | `8080` | Service port |
 | tls.caBundle | string | `""` | CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret |
-| tls.caKey | string | `"ca.crt"` | Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer. Set it to an empty string when the certificate comes from a CA that ESO trusts already (a public CA) |
+| tls.caKey | string | `"ca.crt"` | Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer. Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name) |
 | tls.certManager.caDuration | string | `"87600h"` | Lifetime of the chart's own CA (only without `issuerRef`) |
 | tls.certManager.duration | string | `"2160h"` | Lifetime of the certificate |
 | tls.certManager.enabled | bool | `false` | Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster) |

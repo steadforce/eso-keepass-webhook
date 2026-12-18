@@ -125,7 +125,7 @@ tls:
 ```
 
 ```yaml
-# 2. cert-manager with an issuer you already have. Add `caKey: ""` when ESO trusts its CA already (a public CA).
+# 2. cert-manager with an issuer you already have. Add `caKey: ""` when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name).
 tls:
   enabled: true
   certManager:
@@ -153,8 +153,9 @@ Two things to know when you check the result:
   stays `Ready`, and every `ExternalSecret` that uses it fails with `x509: certificate signed by unknown authority`. Only a
   synced `ExternalSecret` proves the setup.
 - On a fresh install the store can show `InvalidProviderConfig` for a while, because ESO validated it before the pod and its
-  certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. A sync wave on the
-  chart (`commonAnnotations`, for example `argocd.argoproj.io/sync-wave`) lets the webhook start before the store is applied.
+  certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. `commonAnnotations`
+  puts the same sync wave on every object of the chart, so it orders the chart after ESO but not the webhook before its own
+  store; to order those two, apply the `ClusterSecretStore` separately (`clusterSecretStore.enabled=false`) in a later wave.
 
 ## Security notes
 
