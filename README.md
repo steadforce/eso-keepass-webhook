@@ -309,8 +309,8 @@ Copyright (c) 2026 Steadforce GmbH. [MIT License](LICENSE) (`MIT`).
 The webhook, its container image and its Helm chart are licensed under the MIT License. Up to and including `v0.1.2`
 the repository declared Apache-2.0, and the releases after that, up to the change to the MIT License, are GPL-3.0-only:
 the Python service needed [pykeepass](https://github.com/libkeepass/pykeepass) (GPL-3.0). It is written in Go now and
-uses [gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT). The release notes name the first release under the
-MIT License; every earlier release stays under the license it was published with.
+uses [gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT). Every release keeps the license it was published
+with; the `LICENSE` file at the release tag shows which one that is.
 
 ### Third-Party Components
 
