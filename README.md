@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/ci.yaml)
 [![Nightly patch release](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/nightly-patch-release.yaml/badge.svg?branch=main)](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/nightly-patch-release.yaml)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Go 1.26+](https://img.shields.io/badge/go-1.26%2B-blue)](go.mod)
 [![Release](https://img.shields.io/github/v/release/steadforce/eso-keepass-webhook)](https://github.com/steadforce/eso-keepass-webhook/releases)
 
@@ -221,12 +221,13 @@ Every pushed image gets a CycloneDX SBOM (JSON) of its operating system packages
 
 ## License
 
-Copyright (C) 2026 Steadforce GmbH. [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
+Copyright (c) 2026 Steadforce GmbH. [MIT License](LICENSE) (`MIT`).
 
-The webhook, its container image and its Helm chart are licensed under the GPL-3.0. Up to and including `v0.1.2` the repository declared
-Apache-2.0; the releases since then are GPL-3.0-only. Earlier releases were written in Python and read KeePass databases with
+The webhook, its container image and its Helm chart are licensed under the MIT License. Up to and including `v0.1.2` the repository
+declared Apache-2.0, and the releases after that, up to the change to the MIT License, are GPL-3.0-only: the Python service needed
 [pykeepass](https://github.com/libkeepass/pykeepass) (GPL-3.0). It is written in Go now and uses
-[gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT); the license of the project is unchanged.
+[gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT). The release notes name the first release under the MIT License; every
+earlier release stays under the license it was published with.
 
 ### Third-party components
 
