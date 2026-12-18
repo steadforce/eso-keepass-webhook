@@ -75,6 +75,14 @@ jobs:
               exit 1
             fi
           fi
+          # A published release that is immutable takes no assets, so the SBOM could not be attached at the end of the run, after the
+          # image and chart were published. Stop here instead. The lookup by tag finds published releases only, never a draft.
+          immutable=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq '.immutable' 2> /dev/null || true)
+          if [[ "$immutable" == "true" ]]; then
+            echo "The release $TAG is published and immutable, so it cannot get the SBOM, and its tag cannot be reused. Nothing was published." >&2
+            echo "Push the tag only and let this workflow create the release; if the tag was released by hand, use the next version." >&2
+            exit 1
+          fi
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
@@ -380,8 +388,8 @@ jobs:
           version="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
           asset="eso-keepass-webhook-${version}.cdx.json"
           mv sbom.cdx.json "$asset"
-          # A release that was published by hand in the UI (which creates the tag and starts this run) is kept as it is,
-          # with its own text: only the SBOM is attached.
+          # A release that exists already is kept as it is, with its own text: only the SBOM is attached. That works only while the
+          # release takes assets; an immutable one is refused at the start of the run (first job).
           if [[ -z "$INPUT_VERSION" ]] && gh release view "v${version}" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "Release v${version} exists already, attaching the SBOM only"
             gh release upload "v${version}" "$asset" --repo "$GITHUB_REPOSITORY" --clobber

@@ -325,8 +325,10 @@ grouped by label as configured in [`.github/release.yaml`](.github/release.yaml)
 label `dependencies`. Label a pull request `skip-changelog` to leave it out.
 
 - **Manual release (minor, major, first stable release):** push a tag `vX.Y.Z` on `main`. Tags with a hyphen
-  (`v1.0.0-rc.1`) are published as prereleases. A release that was published by hand in the GitHub UI works too (it
-  creates the tag): CI keeps its text and only attaches the SBOM.
+  (`v1.0.0-rc.1`) are published as prereleases. Push the tag and nothing else: CI creates the release itself, with the
+  title `vX.Y.Z`, the generated notes and the SBOM. Do not create the release by hand in the GitHub UI. Releases of this
+  repository are immutable, so a release that is published before CI has finished cannot get the SBOM, and CI stops at
+  the start of its first job for a tag that has such a release.
 - **Nightly patch release:** [`nightly-patch-release.yaml`](.github/workflows/nightly-patch-release.yaml) runs every
   night (02:17 UTC) and can be started by hand (`dry_run` is on by default and only reports in the run summary what it
   would do). If `go.mod`, `go.sum` or the `Dockerfile` changed since the newest stable tag, it releases the next patch
