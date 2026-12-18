@@ -50,31 +50,19 @@ spec:
         {{- end }}
         - name: AUTH_TOKEN_FILE
           value: /var/run/auth/token
-        {{- if .Values.tls.enabled }}
-        - name: TLS_CERT_FILE
-          value: /var/run/keepass/tls/tls.crt
-        - name: TLS_KEY_FILE
-          value: /var/run/keepass/tls/tls.key
-        {{- end }}
         - name: PORT
           value: {{ .Values.service.port | quote }}
         ports:
-        - name: {{ include "eso-keepass-webhook.portName" . }}
+        - name: http
           containerPort: {{ .Values.service.port }}
         livenessProbe:
           httpGet:
             path: /healthz
-            port: {{ include "eso-keepass-webhook.portName" . }}
-            {{- if .Values.tls.enabled }}
-            scheme: HTTPS
-            {{- end }}
+            port: http
         readinessProbe:
           httpGet:
             path: /healthz
-            port: {{ include "eso-keepass-webhook.portName" . }}
-            {{- if .Values.tls.enabled }}
-            scheme: HTTPS
-            {{- end }}
+            port: http
         securityContext:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -93,11 +81,6 @@ spec:
         - name: auth
           mountPath: /var/run/auth
           readOnly: true
-        {{- if .Values.tls.enabled }}
-        - name: tls
-          mountPath: /var/run/keepass/tls
-          readOnly: true
-        {{- end }}
       volumes:
       - name: database
         secret:
@@ -108,11 +91,6 @@ spec:
       - name: auth
         secret:
           secretName: {{ include "eso-keepass-webhook.authSecret" . }}
-      {{- if .Values.tls.enabled }}
-      - name: tls
-        secret:
-          secretName: {{ include "eso-keepass-webhook.tlsSecret" . }}
-      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -19,6 +19,6 @@ spec:
   - from:
     {{- toYaml .Values.networkPolicy.from | nindent 4 }}
     ports:
-    - port: {{ include "eso-keepass-webhook.portName" . }}
+    - port: http
       protocol: TCP
 {{- end }}

@@ -12,6 +12,6 @@ spec:
   selector:
     {{- include "eso-keepass-webhook.selectorLabels" . | nindent 4 }}
   ports:
-  - name: {{ include "eso-keepass-webhook.portName" . }}
+  - name: http
     port: {{ .Values.service.port }}
-    targetPort: {{ include "eso-keepass-webhook.portName" . }}
+    targetPort: http
