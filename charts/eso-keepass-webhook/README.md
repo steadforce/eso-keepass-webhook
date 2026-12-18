@@ -34,6 +34,24 @@ attachments included.
 HTTPS, certificate renewal and CA rotation, and annotations per resource are described in the
 [project README](https://github.com/steadforce/eso-keepass-webhook#encrypt-the-traffic-tls).
 
+## HTTPS
+
+With `tls.enabled` the webhook serves HTTPS and the `ClusterSecretStore` calls it over HTTPS (one-way TLS: ESO cannot
+present a client certificate). The pod mounts a certificate Secret with `tls.crt` and `tls.key`: with
+`tls.certManager.enabled` cert-manager issues it, otherwise `tls.secretName` names it and the chart fails to render
+without it.
+
+ESO takes the CA to trust from the first of these that applies:
+
+1. `tls.caBundle`: a PEM CA certificate, which goes into the `ClusterSecretStore`.
+2. `tls.caKey` (default `ca.crt`): a key of the certificate Secret, which ESO reads from the release namespace. The key
+   has to exist: cert-manager adds `ca.crt` for a CA issuer, and in a Secret of your own you add it.
+3. Neither, with `tls.caKey: ""`: ESO uses its own trust store, so the CA must be trusted there already (a public CA
+   cannot issue a certificate for the internal Service name).
+
+Certificate renewal, CA rotation and a walkthrough are in the
+[project README](https://github.com/steadforce/eso-keepass-webhook#encrypt-the-traffic-tls).
+
 ## Auth Token
 
 ESO generates the token once (a `Password` generator and an `ExternalSecret`). To use your own, set
@@ -61,6 +79,11 @@ external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), an
 another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. The list must
 not be empty: the chart fails to render then. To create no policy at all, set `networkPolicy.enabled: false`. Other
 NetworkPolicies that select the webhook pods add to this one: the chart's policy does not prevent what they allow.
+
+The kubelet's liveness and readiness probes come from the node of the pod. Network plugins usually let that traffic
+through, and the probes passed with this policy on Calico (Canal) and on the built-in controller of k3s, but it
+depends on the plugin. If the pod never becomes Ready once the policy exists, check how your plugin treats traffic
+from the node.
 
 ## Memory
 
@@ -223,8 +246,8 @@ To run the generator locally:
 | resources | object | 10m CPU, 96Mi memory (limit 256Mi) | Pod resources, see "Memory" in the chart README |
 | service.annotations | object | `{}` | Annotations for the Service only |
 | service.port | int | `8080` | Port of the Service and the container |
-| tls.caBundle | string | `""` | PEM CA certificate for ESO to trust, instead of `caKey` |
-| tls.caKey | string | `"ca.crt"` | Key of the CA certificate that ESO trusts; empty: ESO trusts the issuer already |
+| tls.caBundle | string | `""` | PEM CA certificate for ESO to trust; takes precedence over `caKey` |
+| tls.caKey | string | `"ca.crt"` | Key of the CA in the certificate Secret, read by ESO; empty: ESO's own trust store |
 | tls.certManager.annotations | object | `{}` | Annotations for the cert-manager `Issuer`s and `Certificate`s only |
 | tls.certManager.caDuration | string | `"87600h"` | Lifetime of the chart's own CA (only without `issuerRef`) |
 | tls.certManager.duration | string | `"2160h"` | Lifetime of the certificate |
@@ -233,7 +256,7 @@ To run the generator locally:
 | tls.certManager.issuerRef | object | `{}` | Issuer that signs it; empty: the chart creates its own namespaced CA |
 | tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
 | tls.enabled | bool | `false` | Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release) |
-| tls.secretName | string | `""` | Secret with `tls.crt` and `tls.key` (cert-manager off); ESO reads the CA at `caKey` |
+| tls.secretName | string | `""` | Certificate Secret (`tls.crt`, `tls.key`); required unless cert-manager issues it |
 | tolerations | list | `[]` | Tolerations for the pods |
 
 ----------------------------------------------

@@ -74,11 +74,11 @@ service:
 tls:
   # -- Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release)
   enabled: false
-  # -- Secret with `tls.crt` and `tls.key` (cert-manager off); ESO reads the CA at `caKey`
+  # -- Certificate Secret (`tls.crt`, `tls.key`); required unless cert-manager issues it
   secretName: ""
-  # -- Key of the CA certificate that ESO trusts; empty: ESO trusts the issuer already
+  # -- Key of the CA in the certificate Secret, read by ESO; empty: ESO's own trust store
   caKey: ca.crt
-  # -- PEM CA certificate for ESO to trust, instead of `caKey`
+  # -- PEM CA certificate for ESO to trust; takes precedence over `caKey`
   caBundle: ""
   certManager:
     # -- Let cert-manager issue the certificate (needs its CRDs)
