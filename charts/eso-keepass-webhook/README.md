@@ -56,9 +56,10 @@ clusterSecretStore:
 
 ## Network Policy
 
-By default the NetworkPolicy lets only pods labelled `app.kubernetes.io/name: external-secrets` in the namespace
-`external-secrets` reach the webhook, and blocks all outgoing traffic. If ESO runs in another namespace or with
-other pod labels, set `networkPolicy.from` (the NetworkPolicy's `from`), or ESO cannot reach the webhook.
+The NetworkPolicy of the chart allows ingress to the webhook only from pods labelled `app.kubernetes.io/name:
+external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), and allows no egress. If ESO runs in
+another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. Other
+NetworkPolicies that select the webhook pods add to this one: the chart's policy does not prevent what they allow.
 
 ## Memory
 
@@ -213,7 +214,7 @@ To run the generator locally:
 | image.tag | string | the chart's `appVersion` | Tag of the webhook image |
 | imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry |
 | networkPolicy.annotations | object | `{}` | Annotations for the NetworkPolicy only |
-| networkPolicy.enabled | bool | `true` | Only let ESO's controller reach the webhook; block all outgoing traffic |
+| networkPolicy.enabled | bool | `true` | Create a NetworkPolicy: ingress only from `from`, no egress |
 | networkPolicy.from | list | ESO in `external-secrets` | Allowed sources; change if ESO's namespace or labels differ |
 | nodeSelector | object | `{}` | Node selector for the pods |
 | podAnnotations | object | `{}` | Pod annotations |
@@ -231,7 +232,7 @@ To run the generator locally:
 | tls.certManager.issuerRef | object | `{}` | Issuer that signs it; empty: the chart creates its own namespaced CA |
 | tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
 | tls.enabled | bool | `false` | Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release) |
-| tls.secretName | string | `""` | Certificate Secret when cert-manager is off: `tls.crt`, `tls.key`, CA at `caKey` |
+| tls.secretName | string | `""` | Secret with `tls.crt` and `tls.key` (cert-manager off); ESO reads the CA at `caKey` |
 | tolerations | list | `[]` | Tolerations for the pods |
 
 ----------------------------------------------

@@ -56,9 +56,10 @@ clusterSecretStore:
 
 ## Network Policy
 
-By default the NetworkPolicy lets only pods labelled `app.kubernetes.io/name: external-secrets` in the namespace
-`external-secrets` reach the webhook, and blocks all outgoing traffic. If ESO runs in another namespace or with
-other pod labels, set `networkPolicy.from` (the NetworkPolicy's `from`), or ESO cannot reach the webhook.
+The NetworkPolicy of the chart allows ingress to the webhook only from pods labelled `app.kubernetes.io/name:
+external-secrets` in the namespace `external-secrets` (`networkPolicy.from`), and allows no egress. If ESO runs in
+another namespace or with other pod labels, set `networkPolicy.from`, or ESO cannot reach the webhook. Other
+NetworkPolicies that select the webhook pods add to this one: the chart's policy does not prevent what they allow.
 
 ## Memory
 
