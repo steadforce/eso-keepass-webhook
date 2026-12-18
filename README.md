@@ -166,8 +166,18 @@ CA is right again.
 Replacing the CA itself (a new CA key) is different: cert-manager writes the new certificate and the new `ca.crt` into the same Secret, ESO
 trusts the new CA at once, but the pod keeps serving the old certificate until kubelet has updated its mounted copy of the Secret. That took
 about a minute in a test (kubelet's delay, not ESO's), during which syncs fail with `x509: certificate signed by unknown authority`. The
-`ExternalSecret`s retry on their own. To rotate without failed syncs, let ESO trust the old and the new CA together first (`tls.caBundle` takes a
-PEM bundle; this has not been tested with several certificates), then rotate, then drop the old CA.
+`ExternalSecret`s retry on their own.
+
+To rotate without a single failed sync, let ESO trust the old and the new CA together while the certificate changes. `tls.caBundle` takes a PEM
+bundle with several certificates (the same works from a Secret with `tls.caKey`). With the chart's own CA:
+
+1. Issue the new CA: delete the `<name>-ca` Secret, and cert-manager creates a new CA from the same `Certificate`.
+2. Set `tls.caBundle` to the old CA certificate followed by the new one (the new one is `tls.crt` of the `<name>-ca` Secret) and apply it.
+3. Issue the webhook's certificate again under the new CA: delete the `<name>-tls` Secret. Wait until the pod serves the new certificate
+   (its log says `loaded the renewed TLS certificate`).
+4. Remove `tls.caBundle` (the chart reads `ca.crt` of the `<name>-tls` Secret again), or keep only the new CA in it.
+
+On a cluster this ran with no failed sync, while the pod needed 66 seconds to pick up the new certificate.
 
 ## Annotations
 
