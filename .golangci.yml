@@ -1,0 +1,20 @@
+version: "2"
+
+linters:
+  # govet, errcheck, staticcheck, ineffassign and unused, plus the ones below
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - unconvert
+  exclusions:
+    rules:
+      # The tests write fixtures to temporary directories and compare passwords with test values
+      - path: _test\.go
+        linters:
+          - gosec
+formatters:
+  enable:
+    - gofmt
