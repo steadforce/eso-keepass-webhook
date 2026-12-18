@@ -64,3 +64,12 @@ disables it as well. "auto" takes goMemLimitPercent of the memory limit, which h
 {{- required "tls.secretName is required when tls.enabled is true and tls.certManager.enabled is false" .Values.tls.secretName -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Annotations of one resource: commonAnnotations plus the annotations of that kind of resource, which win on a clash.
+Called with a dict of "root" (the top-level context) and "extra" (the resource's own map). Empty when there are none.
+*/}}
+{{- define "eso-keepass-webhook.annotations" -}}
+{{- $all := merge (deepCopy (.extra | default dict)) (deepCopy (.root.Values.commonAnnotations | default dict)) -}}
+{{- if $all }}{{ toYaml $all }}{{ end -}}
+{{- end -}}

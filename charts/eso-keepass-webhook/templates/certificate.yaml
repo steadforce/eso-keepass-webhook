@@ -9,9 +9,9 @@ metadata:
   name: {{ $fullname }}-selfsigned
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.tls.certManager.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   selfSigned: {}
@@ -22,9 +22,9 @@ metadata:
   name: {{ $fullname }}-ca
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.tls.certManager.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   isCA: true
@@ -45,9 +45,9 @@ metadata:
   name: {{ $fullname }}-ca
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.tls.certManager.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   ca:
@@ -60,9 +60,9 @@ metadata:
   name: {{ $fullname }}-tls
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.tls.certManager.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   secretName: {{ include "eso-keepass-webhook.tlsSecret" . }}

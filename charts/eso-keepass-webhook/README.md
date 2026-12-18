@@ -130,11 +130,13 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity |
+| auth.annotations | object | `{}` | Annotations for the generated auth token (its `Password` generator and `ExternalSecret`) |
 | auth.existingSecret | string | generated once by ESO | Existing Secret with the auth token: a `token` key and the label `external-secrets.io/type: webhook` |
+| clusterSecretStore.annotations | object | `{}` | Annotations for the `ClusterSecretStore` only |
 | clusterSecretStore.conditions | list | `[]` | Namespaces that may use the store (ESO's `spec.conditions`). By default every namespace can, and with it read every entry of the database. |
 | clusterSecretStore.enabled | bool | `true` | Create a `ClusterSecretStore`. Only rendered when the cluster serves ESO's API. |
 | clusterSecretStore.name | string | `"keepass"` | Name of the `ClusterSecretStore` |
-| commonAnnotations | object | `{}` | Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the chart after ESO is running |
+| commonAnnotations | object | `{}` | Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the chart after ESO is running. The annotations of one kind of resource (`deployment.annotations`, `service.annotations`, ...) are added to these and win when both set the same key. |
 | commonLabels | object | `{}` | Labels for every resource |
 | credentials.keyfileKey | string | `""` | Key of a key file |
 | credentials.passwordKey | string | `"password"` | Key of the master password; empty when the database only uses a key file |
@@ -142,21 +144,25 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | database.databaseKey | string | `"database.kdbx"` | Key of the database in that Secret |
 | database.reloadInterval | int | `10` | Seconds between checks for a changed database, password or key file |
 | database.secretName | string | `"keepass-database"` | Existing Secret with the `.kdbx` file |
+| deployment.annotations | object | `{}` | Annotations for the Deployment only |
 | goMemLimit | string | `"auto"` | Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost), so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is given in `Mi` or `Gi`), `off` (or `false`) leaves it unset, anything else (for example `200MiB`) is used as it is. |
 | goMemLimitPercent | int | `80` | Share of `resources.limits.memory` that `goMemLimit: auto` uses |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | image.repository | string | `"ghcr.io/steadforce/eso-keepass-webhook"` | Webhook image |
 | image.tag | string | the chart's `appVersion` | Image tag |
 | imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry |
+| networkPolicy.annotations | object | `{}` | Annotations for the NetworkPolicy only |
 | networkPolicy.enabled | bool | `true` | Only let ESO's controller reach the webhook, and block all outgoing traffic (the webhook needs none) |
 | networkPolicy.from | list | `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"external-secrets"}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"external-secrets"}}}]` | Who may reach the webhook (the NetworkPolicy's `from`): ESO's controller in the `external-secrets` namespace. Change it if ESO runs elsewhere or with other labels. |
 | nodeSelector | object | `{}` | Node selector |
 | podAnnotations | object | `{}` | Pod annotations |
 | replicaCount | int | `1` | Number of webhook pods |
 | resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | Resources. The KDF's memory cost (64 MiB by default in KeePassXC) is allocated on every (re)load: raise the limit for databases with a higher setting. |
+| service.annotations | object | `{}` | Annotations for the Service only |
 | service.port | int | `8080` | Service port |
 | tls.caBundle | string | `""` | CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret |
 | tls.caKey | string | `"ca.crt"` | Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer. Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name) |
+| tls.certManager.annotations | object | `{}` | Annotations for the cert-manager `Issuer`s and `Certificate`s only |
 | tls.certManager.caDuration | string | `"87600h"` | Lifetime of the chart's own CA (only without `issuerRef`) |
 | tls.certManager.duration | string | `"2160h"` | Lifetime of the certificate |
 | tls.certManager.enabled | bool | `false` | Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster) |

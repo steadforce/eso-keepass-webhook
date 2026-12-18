@@ -153,9 +153,24 @@ Two things to know when you check the result:
   stays `Ready`, and every `ExternalSecret` that uses it fails with `x509: certificate signed by unknown authority`. Only a
   synced `ExternalSecret` proves the setup.
 - On a fresh install the store can show `InvalidProviderConfig` for a while, because ESO validated it before the pod and its
-  certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. `commonAnnotations`
-  puts the same sync wave on every object of the chart, so it orders the chart after ESO but not the webhook before its own
-  store; to order those two, apply the `ClusterSecretStore` separately (`clusterSecretStore.enabled=false`) in a later wave.
+  certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. With Argo CD you can
+  also order them: give the chart one sync wave and the store a later one (see "Annotations" below).
+
+## Annotations
+
+`commonAnnotations` goes on every object the chart creates. Each kind of object also has a map of its own, which is added to the
+common ones and wins when both set the same key: `deployment.annotations`, `service.annotations`, `networkPolicy.annotations`,
+`clusterSecretStore.annotations`, `auth.annotations` (the generated token's `Password` and `ExternalSecret`) and
+`tls.certManager.annotations` (the cert-manager `Issuer`s and `Certificate`s). `podAnnotations` is for the pods. For example, with
+Argo CD, apply the chart after ESO and the store after the webhook is running:
+
+```yaml
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "100"
+clusterSecretStore:
+  annotations:
+    argocd.argoproj.io/sync-wave: "101"
+```
 
 ## Security notes
 

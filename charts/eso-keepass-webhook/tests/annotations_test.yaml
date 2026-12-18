@@ -1,0 +1,128 @@
+suite: annotations per resource
+templates:
+- templates/auth-token.yaml
+- templates/certificate.yaml
+- templates/clustersecretstore.yaml
+- templates/deployment.yaml
+- templates/networkpolicy.yaml
+- templates/service.yaml
+release:
+  name: eso-keepass-webhook
+  namespace: keepass
+capabilities:
+  apiVersions:
+  - external-secrets.io/v1/ClusterSecretStore
+  - external-secrets.io/v1/ExternalSecret
+  - generators.external-secrets.io/v1alpha1/Password
+set:
+  tls.enabled: true
+  tls.certManager.enabled: true
+tests:
+- it: puts no annotations on anything by default
+  asserts:
+  - notExists:
+      path: metadata.annotations
+    template: templates/deployment.yaml
+  - notExists:
+      path: metadata.annotations
+    template: templates/service.yaml
+  - notExists:
+      path: metadata.annotations
+    template: templates/networkpolicy.yaml
+  - notExists:
+      path: metadata.annotations
+    template: templates/clustersecretstore.yaml
+  - notExists:
+      path: metadata.annotations
+    template: templates/auth-token.yaml
+    documentIndex: 0
+  - notExists:
+      path: metadata.annotations
+    template: templates/auth-token.yaml
+    documentIndex: 1
+  - notExists:
+      path: metadata.annotations
+    template: templates/certificate.yaml
+    documentIndex: 3
+
+- it: puts the annotations of one kind of resource on that resource only
+  set:
+    deployment.annotations: {kind: deployment}
+    service.annotations: {kind: service}
+    networkPolicy.annotations: {kind: networkpolicy}
+    clusterSecretStore.annotations: {kind: store}
+    auth.annotations: {kind: auth}
+    tls.certManager.annotations: {kind: certificates}
+  asserts:
+  - equal: {path: 'metadata.annotations', value: {kind: deployment}}
+    template: templates/deployment.yaml
+  - equal: {path: 'metadata.annotations', value: {kind: service}}
+    template: templates/service.yaml
+  - equal: {path: 'metadata.annotations', value: {kind: networkpolicy}}
+    template: templates/networkpolicy.yaml
+  - equal: {path: 'metadata.annotations', value: {kind: store}}
+    template: templates/clustersecretstore.yaml
+  - equal: {path: 'metadata.annotations', value: {kind: auth}}
+    template: templates/auth-token.yaml
+    documentIndex: 0
+  - equal: {path: 'metadata.annotations', value: {kind: auth}}
+    template: templates/auth-token.yaml
+    documentIndex: 1
+  # the self-signed Issuer, the CA Certificate, the CA Issuer and the Certificate of the webhook
+  - equal: {path: 'metadata.annotations', value: {kind: certificates}}
+    template: templates/certificate.yaml
+    documentIndex: 0
+  - equal: {path: 'metadata.annotations', value: {kind: certificates}}
+    template: templates/certificate.yaml
+    documentIndex: 1
+  - equal: {path: 'metadata.annotations', value: {kind: certificates}}
+    template: templates/certificate.yaml
+    documentIndex: 2
+  - equal: {path: 'metadata.annotations', value: {kind: certificates}}
+    template: templates/certificate.yaml
+    documentIndex: 3
+
+- it: adds the common annotations and lets the annotations of the resource win
+  set:
+    commonAnnotations:
+      argocd.argoproj.io/sync-wave: "100"
+      team: platform
+    clusterSecretStore.annotations:
+      argocd.argoproj.io/sync-wave: "101"
+    tls.certManager.annotations:
+      argocd.argoproj.io/sync-wave: "99"
+      extra: only-certificates
+  asserts:
+  - equal:
+      path: metadata.annotations
+      value: {argocd.argoproj.io/sync-wave: "101", team: platform}
+    template: templates/clustersecretstore.yaml
+  - equal:
+      path: metadata.annotations
+      value: {argocd.argoproj.io/sync-wave: "99", team: platform, extra: only-certificates}
+    template: templates/certificate.yaml
+    documentIndex: 3
+  # resources without annotations of their own keep the common ones
+  - equal:
+      path: metadata.annotations
+      value: {argocd.argoproj.io/sync-wave: "100", team: platform}
+    template: templates/deployment.yaml
+  - equal:
+      path: metadata.annotations
+      value: {argocd.argoproj.io/sync-wave: "100", team: platform}
+    template: templates/service.yaml
+  - equal:
+      path: metadata.annotations
+      value: {argocd.argoproj.io/sync-wave: "100", team: platform}
+    template: templates/auth-token.yaml
+    documentIndex: 1
+
+- it: leaves the values of commonAnnotations alone when a resource overrides a key
+  set:
+    commonAnnotations: {wave: "100"}
+    deployment.annotations: {wave: "1"}
+  asserts:
+  - equal: {path: 'metadata.annotations.wave', value: "1"}
+    template: templates/deployment.yaml
+  - equal: {path: 'metadata.annotations.wave', value: "100"}
+    template: templates/networkpolicy.yaml
