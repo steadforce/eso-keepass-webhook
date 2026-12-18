@@ -101,7 +101,7 @@ spec:
 | `AUTH_TOKEN_FILE` / `AUTH_TOKEN` | Bearer token clients must send (required); the file is re-read when it changes |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | Certificate and key (PEM): serve HTTPS instead of HTTP. Both or none; the files are re-read when they change, so a renewed certificate needs no restart |
 | `PORT` | Listen port, default `8080` |
-| `LOG_LEVEL` | Default `INFO` |
+| `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR`, and the Python names `CRITICAL`, `FATAL`, `NOTSET` |
 
 At least one of password or key file is required. A trailing newline in secret files is ignored. As in KeePass, an
 empty password counts as no password, so a key-only database opens although the password file is empty.
