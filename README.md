@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/ci.yaml/badge.svg?branch=main)](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/ci.yaml)
 [![Nightly patch release](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/nightly-patch-release.yaml/badge.svg?branch=main)](https://github.com/steadforce/eso-keepass-webhook/actions/workflows/nightly-patch-release.yaml)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Go 1.26+](https://img.shields.io/badge/go-1.26%2B-blue)](go.mod)
 [![Release](https://img.shields.io/github/v/release/steadforce/eso-keepass-webhook)](https://github.com/steadforce/eso-keepass-webhook/releases)
 
@@ -99,7 +99,7 @@ spec:
 | `KDBX_KEYFILE` | Key file |
 | `KDBX_RELOAD_INTERVAL` | Seconds between checks for a changed database, password or key file, default `10` |
 | `AUTH_TOKEN_FILE` / `AUTH_TOKEN` | Bearer token clients must send (required); the file is re-read when it changes |
-| `TLS_CERT_FILE` / `TLS_KEY_FILE` | Certificate and key (PEM): serve HTTPS instead of HTTP. Both or none; the files are re-read when they change, so a renewed certificate needs no restart |
+| `TLS_CERT_FILE` / `TLS_KEY_FILE` | Certificate and key (PEM) for HTTPS. Both or none; re-read on change, no restart |
 | `PORT` | Listen port, default `8080` |
 | `LOG_LEVEL` | Default `INFO` |
 
@@ -395,25 +395,27 @@ the binary.
 
 ## License
 
-Copyright (C) 2026 Steadforce GmbH. [GNU General Public License, version 3](LICENSE) (`GPL-3.0-only`).
+Copyright (c) 2026 Steadforce GmbH. [MIT License](LICENSE) (`MIT`).
 
-The webhook, its container image and its Helm chart are licensed under the GPL-3.0. Up to and including `v0.1.2` the repository declared
-Apache-2.0; the releases since then are GPL-3.0-only. Earlier releases were written in Python and read KeePass databases with
-[pykeepass](https://github.com/libkeepass/pykeepass) (GPL-3.0). It is written in Go now and uses
-[gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT); the license of the project is unchanged.
+The webhook, its container image and its Helm chart are licensed under the MIT License. Up to and including `v0.1.2`
+the repository declared Apache-2.0, and the releases after that, up to the change to the MIT License, are GPL-3.0-only:
+the Python service needed [pykeepass](https://github.com/libkeepass/pykeepass) (GPL-3.0). It is written in Go now and
+uses [gokeepasslib](https://github.com/tobischo/gokeepasslib) (MIT). Every release keeps the license it was published
+with; the `LICENSE` file at the release tag shows which one that is.
 
-### Third-party components
+### Third-Party Components
 
 The container image also contains software of other projects under their own licenses:
 
-- **Go runtime and modules** compiled into the binary: the license texts are in `/licenses/third-party/` (the Go runtime, `gokeepasslib` and
-  `argon2` under MIT or BSD-style licenses, and `golang.org/x/crypto` and `golang.org/x/sys` under BSD-3-Clause). The build fails if a
-  module has no license file.
-- **Debian packages** of the [distroless static base image](https://github.com/GoogleContainerTools/distroless), pinned by digest in the
-  `Dockerfile` (`base-files`, `ca-certificates`, `media-types`, `netbase` and `tzdata`): the license texts are in
-  `/usr/share/doc/<package>/copyright` and the installed packages are listed in `/var/lib/dpkg/status.d/`. Their source code is
-  available from Debian at <https://sources.debian.org/> and <https://snapshot.debian.org/>.
-- **SBOM:** every release has a CycloneDX bill of materials of the image attached (`eso-keepass-webhook-<version>.cdx.json`).
+- **Go runtime and modules** compiled into the binary: the license texts are in `/licenses/third-party/` (the Go
+  runtime, `gokeepasslib` and `argon2` under MIT or BSD-style licenses, and `golang.org/x/crypto` and
+  `golang.org/x/sys` under BSD-3-Clause). The build fails if a module has no license file.
+- **Debian packages** of the [distroless static base image](https://github.com/GoogleContainerTools/distroless), pinned
+  by digest in the `Dockerfile` (`base-files`, `ca-certificates`, `media-types`, `netbase` and `tzdata`): the license
+  texts are in `/usr/share/doc/<package>/copyright` and the installed packages are listed in `/var/lib/dpkg/status.d/`.
+  Their source code is available from Debian at <https://sources.debian.org/> and <https://snapshot.debian.org/>.
+- **SBOM:** every release has a CycloneDX bill of materials of the image attached
+  (`eso-keepass-webhook-<version>.cdx.json`).
 
 ## Contributors
 

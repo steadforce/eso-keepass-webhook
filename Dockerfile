@@ -27,7 +27,7 @@ RUN mkdir -p /out/third-party \
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/eso-keepass-webhook /eso-keepass-webhook
-# The license text and the copyright notice travel with the image (GPL-3.0), and so do the licenses of the libraries inside the binary
+# The license text and the copyright notice travel with the image (the MIT License requires it), and so do the licenses of the libraries inside the binary
 COPY LICENSE /licenses/LICENSE
 COPY NOTICE /licenses/NOTICE
 COPY --from=build /out/third-party /licenses/third-party
