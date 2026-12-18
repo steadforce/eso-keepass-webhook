@@ -156,6 +156,19 @@ Two things to know when you check the result:
   certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. With Argo CD you can
   also order them: give the chart one sync wave and the store a later one (see "Annotations" below).
 
+### Renewing the certificate and rotating the CA
+
+The webhook's certificate renews itself (cert-manager: every 60 days by default) under the same CA, so both the old and the new certificate
+validate and ESO sees no change. ESO reads the CA again on every sync, with no cache: after a change of the CA Secret, the next sync of
+each `ExternalSecret` uses it (measured: 1 to 6 seconds, depending on when the sync runs), and a store that has failed recovers as soon as the
+CA is right again.
+
+Replacing the CA itself (a new CA key) is different: cert-manager writes the new certificate and the new `ca.crt` into the same Secret, ESO
+trusts the new CA at once, but the pod keeps serving the old certificate until kubelet has updated its mounted copy of the Secret. That took
+about a minute in a test (kubelet's delay, not ESO's), during which syncs fail with `x509: certificate signed by unknown authority`. The
+`ExternalSecret`s retry on their own. To rotate without failed syncs, let ESO trust the old and the new CA together first (`tls.caBundle` takes a
+PEM bundle; this has not been tested with several certificates), then rotate, then drop the old CA.
+
 ## Annotations
 
 `commonAnnotations` goes on every object the chart creates. Each kind of object also has a map of its own, which is added to the
