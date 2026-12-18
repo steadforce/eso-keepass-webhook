@@ -70,6 +70,8 @@ Annotations of one resource: commonAnnotations plus the annotations of that kind
 Called with a dict of "root" (the top-level context) and "extra" (the resource's own map). Empty when there are none.
 */}}
 {{- define "eso-keepass-webhook.annotations" -}}
-{{- $all := merge (deepCopy (.extra | default dict)) (deepCopy (.root.Values.commonAnnotations | default dict)) -}}
+{{- /* Assign key by key: merge treats an empty string as unset, so a resource could not blank an inherited annotation. */ -}}
+{{- $all := deepCopy (.root.Values.commonAnnotations | default dict) -}}
+{{- range $key, $value := (.extra | default dict) }}{{ $_ := set $all $key $value }}{{ end -}}
 {{- if $all }}{{ toYaml $all }}{{ end -}}
 {{- end -}}

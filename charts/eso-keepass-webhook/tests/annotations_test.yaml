@@ -126,3 +126,13 @@ tests:
     template: templates/deployment.yaml
   - equal: {path: 'metadata.annotations.wave', value: "100"}
     template: templates/networkpolicy.yaml
+
+- it: lets a resource set an inherited annotation to an empty string
+  set:
+    commonAnnotations: {helm.sh/resource-policy: keep}
+    deployment.annotations: {helm.sh/resource-policy: ""}
+  asserts:
+  - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: ""}
+    template: templates/deployment.yaml
+  - equal: {path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep}
+    template: templates/service.yaml
