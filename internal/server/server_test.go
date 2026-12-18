@@ -243,25 +243,35 @@ func TestBrokenReferenceResponseDoesNotRepeatTheFieldText(t *testing.T) {
 func TestTrailingSlashRedirectsLikeThePythonService(t *testing.T) {
 	srv := newServer(t, func() string { return token })
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, err := http.NewRequest(http.MethodGet, srv.URL+"/v1/secret/?path=top&property=password", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusTemporaryRedirect || resp.Header.Get("Location") != "/v1/secret?path=top&property=password" {
-		t.Errorf("status %d, Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	for _, tt := range []struct{ request, location string }{
+		{"/v1/secret/?path=top&property=password", "/v1/secret?path=top&property=password"},
+		{"/healthz/", "/healthz"},
+	} {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+tt.request, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusTemporaryRedirect || resp.Header.Get("Location") != tt.location {
+			t.Errorf("%s: status %d, Location %q, want 307 to %q", tt.request, resp.StatusCode, resp.Header.Get("Location"), tt.location)
+		}
 	}
 	// A client that follows the redirect keeps its Authorization header and gets the value.
 	if r, body := get(t, srv.URL+"/v1/secret/?path=top&property=password", "Bearer "+token); r.StatusCode != 200 || string(body) != "top-pass" {
 		t.Errorf("followed: status %d, body %q", r.StatusCode, body)
 	}
-	// Other paths below it stay unknown.
-	if r, _ := get(t, srv.URL+"/v1/secret/other?path=top", "Bearer "+token); r.StatusCode != 404 {
-		t.Errorf("/v1/secret/other: status %d, want 404", r.StatusCode)
+	if r, body := get(t, srv.URL+"/healthz/", ""); r.StatusCode != 200 || string(body) != "ok" {
+		t.Errorf("followed health check: status %d, body %q", r.StatusCode, body)
+	}
+	// Other paths below them stay unknown.
+	for _, path := range []string{"/v1/secret/other?path=top", "/healthz/other"} {
+		if r, _ := get(t, srv.URL+path, "Bearer "+token); r.StatusCode != 404 {
+			t.Errorf("%s: status %d, want 404", path, r.StatusCode)
+		}
 	}
 }
 
