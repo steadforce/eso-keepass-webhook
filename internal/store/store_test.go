@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -517,5 +518,41 @@ func TestStoreErrorNamesTheBrokenField(t *testing.T) {
 	}
 	if _, err = s.Fields("apps/postgres/broken"); err == nil || !strings.Contains(err.Error(), "of entry 'apps/postgres/broken'") || strings.Contains(err.Error(), "{REF") {
 		t.Errorf("Fields error = %v", err)
+	}
+}
+
+func openFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Skip("needs /proc/self/fd")
+	}
+	return len(entries)
+}
+
+func TestReloadsWithAKeyfileDoNotLeakFileDescriptors(t *testing.T) {
+	dir := t.TempDir()
+	keyfile := filepath.Join(dir, "keyfile")
+	database := filepath.Join(dir, "keyonly.kdbx")
+	for path, name := range map[string]string{keyfile: "keyed.key", database: "keyonly.kdbx"} {
+		if err := os.WriteFile(path, fixture(t, name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, _ := logger()
+	s, err := Open(Options{Database: database, Keyfile: keyfile}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without a collection the finalizer of an unclosed file cannot hide a leak.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	before := openFiles(t)
+	for range 30 {
+		if _, err := s.load("reloaded"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if after := openFiles(t); after > before+3 {
+		t.Errorf("open files grew from %d to %d over 30 reloads", before, after)
 	}
 }
