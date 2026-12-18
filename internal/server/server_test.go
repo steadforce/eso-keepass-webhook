@@ -264,3 +264,32 @@ func TestTrailingSlashRedirectsLikeThePythonService(t *testing.T) {
 		t.Errorf("/v1/secret/other: status %d, want 404", r.StatusCode)
 	}
 }
+
+// stubLookup serves fixed values, for tests whose input the KeePass fixtures do not hold.
+type stubLookup map[string]string
+
+func (l stubLookup) Fields(string) (map[string]string, error) { return l, nil }
+
+func (l stubLookup) Value(_, name string) (store.Value, error) {
+	return store.Value{Text: l[name]}, nil
+}
+
+func TestJSONKeepsHTMLCharactersAsTheyAre(t *testing.T) {
+	// Go's encoder writes < > & as \u003c \u003e \u0026 unless told not to; the Python service never did,
+	// and a password with these characters must reach the client unchanged, also when a parser is not involved.
+	const value = "a<b>&c\u2028"
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := httptest.NewServer(New(stubLookup{"password": value}, func() string { return token }, log))
+	t.Cleanup(srv.Close)
+	resp, body := authorized(t, srv, "path=any")
+	if resp.StatusCode != 200 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if !bytes.Contains(body, []byte(`"a<b>&c`)) || bytes.Contains(body, []byte(`\u003c`)) || bytes.Contains(body, []byte(`\u0026`)) {
+		t.Errorf("body %q escapes HTML characters", body)
+	}
+	var got map[string]string
+	if err := json.Unmarshal(body, &got); err != nil || got["password"] != value {
+		t.Errorf("decoded %q, %v", got["password"], err)
+	}
+}
