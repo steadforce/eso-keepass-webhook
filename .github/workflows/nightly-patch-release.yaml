@@ -1,7 +1,7 @@
 name: Nightly patch release
 
 # Creates a patch release (vX.Y.Z -> vX.Y.Z+1) when a DEPENDENCY changed since the newest stable release tag.
-# Only the files in DEPENDENCY_FILES count: changes of src/, tests/, charts/, .github/ and the README never trigger a release.
+# Only the files in DEPENDENCY_FILES count: changes of cmd/, internal/, testdata/, charts/, .github/ and the README never trigger a release.
 # Minor and major releases stay manual: push a tag vX.Y.Z by hand, the next nightly run continues from it.
 # Without a stable tag (only prereleases such as v0.1.0-rc.1) nothing is released: the first stable release is manual.
 #
@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEPENDENCY_FILES: "uv.lock .python-version Dockerfile"
+  DEPENDENCY_FILES: "go.mod go.sum Dockerfile"
 
 jobs:
   plan:
