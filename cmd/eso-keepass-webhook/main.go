@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"github.com/steadforce/eso-keepass-webhook/internal/config"
 	"github.com/steadforce/eso-keepass-webhook/internal/server"
 	"github.com/steadforce/eso-keepass-webhook/internal/store"
+	"github.com/steadforce/eso-keepass-webhook/internal/tlscert"
 )
 
 func main() {
@@ -51,6 +53,15 @@ func run() error {
 		return fmt.Errorf("cannot open %s: %w", cfg.Database, err)
 	}
 
+	var tlsConfig *tls.Config
+	if cfg.TLSCertFile != "" {
+		certs, err := tlscert.New(cfg.TLSCertFile, cfg.TLSKeyFile, log)
+		if err != nil {
+			return err
+		}
+		tlsConfig = certs.Config()
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	db.Watch(ctx, cfg.ReloadInterval)
@@ -58,6 +69,7 @@ func run() error {
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Port),
 		Handler:           server.New(db, authToken, log),
+		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -77,8 +89,14 @@ func run() error {
 		}
 	}()
 
-	log.Info("listening", "port", cfg.Port)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	log.Info("listening", "port", cfg.Port, "tls", tlsConfig != nil)
+	var serveErr error
+	if tlsConfig != nil {
+		serveErr = srv.ListenAndServeTLS("", "") // the certificate comes from TLSConfig
+	} else {
+		serveErr = srv.ListenAndServe()
+	}
+	if err := serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		stop()
 		<-drained
 		return err

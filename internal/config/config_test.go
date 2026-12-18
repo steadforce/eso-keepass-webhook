@@ -36,10 +36,12 @@ func TestFromEnvReadsTokenFile(t *testing.T) {
 
 func TestFromEnvRejectsIncompleteConfig(t *testing.T) {
 	tests := map[string]map[string]string{
-		"no database":        {"KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t"},
-		"no credentials":     {"KDBX_PATH": "/db.kdbx", "AUTH_TOKEN": "t"},
-		"no token":           {"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw"},
-		"token file missing": {"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw", "AUTH_TOKEN_FILE": "/does/not/exist"},
+		"no database":                 {"KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t"},
+		"no credentials":              {"KDBX_PATH": "/db.kdbx", "AUTH_TOKEN": "t"},
+		"no token":                    {"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw"},
+		"token file missing":          {"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw", "AUTH_TOKEN_FILE": "/does/not/exist"},
+		"TLS certificate without key": {"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t", "TLS_CERT_FILE": "/tls.crt"},
+		"TLS key without certificate": {"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t", "TLS_KEY_FILE": "/tls.key"},
 	}
 	for name, vars := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -159,5 +161,17 @@ func TestNewSecretFileFailsForMissingFile(t *testing.T) {
 	log, _ := testLogger()
 	if _, err := NewSecretFile(filepath.Join(t.TempDir(), "missing"), log); err == nil {
 		t.Error("accepted a missing file")
+	}
+}
+
+func TestFromEnvReadsTheTLSFiles(t *testing.T) {
+	base := map[string]string{"KDBX_PATH": "/db.kdbx", "KDBX_PASSWORD": "pw", "AUTH_TOKEN": "t"}
+	c, err := FromEnv(env(base))
+	if err != nil || c.TLSCertFile != "" || c.TLSKeyFile != "" {
+		t.Errorf("without TLS: %+v, %v", c, err)
+	}
+	base["TLS_CERT_FILE"], base["TLS_KEY_FILE"] = "/tls.crt", "/tls.key"
+	if c, err = FromEnv(env(base)); err != nil || c.TLSCertFile != "/tls.crt" || c.TLSKeyFile != "/tls.key" {
+		t.Errorf("with TLS: %+v, %v", c, err)
 	}
 }

@@ -24,6 +24,8 @@ type Config struct {
 	Keyfile        string
 	AuthToken      string
 	AuthTokenFile  string
+	TLSCertFile    string
+	TLSKeyFile     string
 	Port           int
 	LogLevel       slog.Level
 	ReloadInterval time.Duration
@@ -37,6 +39,11 @@ func FromEnv(get func(string) string) (Config, error) {
 		PasswordFile:  get("KDBX_PASSWORD_FILE"),
 		Keyfile:       get("KDBX_KEYFILE"),
 		AuthTokenFile: get("AUTH_TOKEN_FILE"),
+		TLSCertFile:   get("TLS_CERT_FILE"),
+		TLSKeyFile:    get("TLS_KEY_FILE"),
+	}
+	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
+		return Config{}, errors.New("TLS_CERT_FILE and TLS_KEY_FILE have to be set together")
 	}
 	if c.Database == "" {
 		return Config{}, errors.New("KDBX_PATH is required")
