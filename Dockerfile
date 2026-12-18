@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Runs on the build host for every target platform: Go cross-compiles, so multi-arch builds need no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 
 ARG TARGETOS TARGETARCH
 WORKDIR /src
