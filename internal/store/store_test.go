@@ -556,3 +556,28 @@ func TestReloadsWithAKeyfileDoNotLeakFileDescriptors(t *testing.T) {
 		t.Errorf("open files grew from %d to %d over 30 reloads", before, after)
 	}
 }
+
+// KeePass treats an empty password as no password. A key-only database therefore opens although the
+// password file is empty (the Python service tried the empty string as a password and failed).
+func TestEmptyPasswordWithKeyfileIsKeyOnly(t *testing.T) {
+	dir := t.TempDir()
+	keyfile := filepath.Join(dir, "keyfile")
+	database := filepath.Join(dir, "keyonly.kdbx")
+	passwordFile := filepath.Join(dir, "password")
+	for path, content := range map[string][]byte{
+		keyfile:      fixture(t, "keyed.key"),
+		database:     fixture(t, "keyonly.kdbx"),
+		passwordFile: []byte("\n"),
+	} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, _ := logger()
+	if _, err := Open(Options{Database: database, PasswordFile: passwordFile, Keyfile: keyfile}, log); err != nil {
+		t.Errorf("empty password file with a key file: %v", err)
+	}
+	if _, err := Open(Options{Database: database, Password: "", Keyfile: keyfile}, log); err != nil {
+		t.Errorf("empty password with a key file: %v", err)
+	}
+}

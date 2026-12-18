@@ -103,7 +103,8 @@ spec:
 | `PORT` | Listen port, default `8080` |
 | `LOG_LEVEL` | Default `INFO` |
 
-At least one of password or key file is required. A trailing newline in secret files is ignored.
+At least one of password or key file is required. A trailing newline in secret files is ignored. As in KeePass, an
+empty password counts as no password, so a key-only database opens although the password file is empty.
 
 A changed database, password or key file is loaded in the background and replaces the previous
 version once it has loaded; until then, and if loading fails, the previous version is served.

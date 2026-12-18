@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -203,9 +204,15 @@ func TestRefusesOldProtocolVersions(t *testing.T) {
 	write(t, certFile, c)
 	write(t, keyFile, k)
 	srv := start(t, certFile, keyFile)
-	conn, err := tls.Dial("tcp", srv.Listener.Addr().String(), &tls.Config{RootCAs: ca.pool, ServerName: "webhook.test", MaxVersion: tls.VersionTLS11}) //nolint:gosec // the test offers an old version on purpose
+	// MinVersion has to be lowered as well: with Go's default minimum (1.2) the client refuses to start the handshake
+	// and the test would pass without the server ever seeing it.
+	conn, err := tls.Dial("tcp", srv.Listener.Addr().String(), &tls.Config{RootCAs: ca.pool, ServerName: "webhook.test", MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS11}) //nolint:gosec // the test offers an old version on purpose
 	if err == nil {
 		_ = conn.Close()
-		t.Error("TLS 1.1 was accepted")
+		t.Fatal("TLS 1.1 was accepted")
+	}
+	// The server's alert, not a client-side configuration error.
+	if !strings.Contains(err.Error(), "protocol version not supported") {
+		t.Errorf("expected the server to refuse the protocol version, got: %v", err)
 	}
 }
