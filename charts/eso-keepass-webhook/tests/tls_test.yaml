@@ -1,0 +1,297 @@
+suite: TLS
+templates:
+- templates/certificate.yaml
+- templates/clustersecretstore.yaml
+- templates/deployment.yaml
+- templates/networkpolicy.yaml
+- templates/service.yaml
+release:
+  name: eso-keepass-webhook
+  namespace: keepass
+capabilities:
+  apiVersions: [external-secrets.io/v1/ClusterSecretStore]
+tests:
+- it: serves plain HTTP by default
+  asserts:
+  - equal:
+      path: spec.ports[0].name
+      value: http
+    template: templates/service.yaml
+  - notExists:
+      path: spec.template.spec.containers[0].livenessProbe.httpGet.scheme
+    template: templates/deployment.yaml
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "TLS_CERT_FILE")]
+    template: templates/deployment.yaml
+  - matchRegex:
+      path: spec.provider.webhook.url
+      pattern: ^http://
+    template: templates/clustersecretstore.yaml
+  - notExists:
+      path: spec.provider.webhook.caProvider
+    template: templates/clustersecretstore.yaml
+  - hasDocuments:
+      count: 0
+    template: templates/certificate.yaml
+
+- it: renders no certificate objects when cert-manager is on but TLS is off
+  set:
+    tls.certManager.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 0
+    template: templates/certificate.yaml
+
+- it: serves HTTPS from an existing Secret
+  set:
+    tls.enabled: true
+    tls.secretName: my-tls
+  asserts:
+  - equal:
+      path: spec.template.spec.containers[0].env[?(@.name == "TLS_CERT_FILE")].value
+      value: /var/run/keepass/tls/tls.crt
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.containers[0].env[?(@.name == "TLS_KEY_FILE")].value
+      value: /var/run/keepass/tls/tls.key
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.volumes[?(@.name == "tls")].secret.secretName
+      value: my-tls
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.containers[0].volumeMounts[?(@.name == "tls")]
+      value: {name: tls, mountPath: /var/run/keepass/tls, readOnly: true}
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.containers[0].livenessProbe.httpGet
+      value: {path: /healthz, port: https, scheme: HTTPS}
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.containers[0].readinessProbe.httpGet
+      value: {path: /healthz, port: https, scheme: HTTPS}
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.template.spec.containers[0].ports[0].name
+      value: https
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.ports
+      value:
+      - name: https
+        port: 8080
+        targetPort: https
+    template: templates/service.yaml
+  - equal:
+      path: spec.ingress[0].ports[0].port
+      value: https
+    template: templates/networkpolicy.yaml
+  - hasDocuments:
+      count: 0
+    template: templates/certificate.yaml
+
+- it: points ESO at the HTTPS URL and at the CA in the same Secret
+  set:
+    tls.enabled: true
+    tls.secretName: my-tls
+  asserts:
+  - equal:
+      path: spec.provider.webhook.url
+      value: "https://eso-keepass-webhook.keepass.svc:8080/v1/secret?path={{ .remoteRef.key }}&property={{ .remoteRef.property }}"
+    template: templates/clustersecretstore.yaml
+  - equal:
+      path: spec.provider.webhook.caProvider
+      value: {type: Secret, name: my-tls, key: ca.crt, namespace: keepass}
+    template: templates/clustersecretstore.yaml
+  - notExists:
+      path: spec.provider.webhook.caBundle
+    template: templates/clustersecretstore.yaml
+
+- it: reads the CA from another key of the Secret
+  set:
+    tls.enabled: true
+    tls.secretName: my-tls
+    tls.caKey: root.pem
+  asserts:
+  - equal:
+      path: spec.provider.webhook.caProvider.key
+      value: root.pem
+    template: templates/clustersecretstore.yaml
+
+- it: leaves the trust to ESO's default CAs when the CA key is empty
+  set:
+    tls.enabled: true
+    tls.secretName: my-tls
+    tls.caKey: ""
+  asserts:
+  - notExists:
+      path: spec.provider.webhook.caProvider
+    template: templates/clustersecretstore.yaml
+  - notExists:
+      path: spec.provider.webhook.caBundle
+    template: templates/clustersecretstore.yaml
+
+- it: passes a CA bundle on, base64 encoded, instead of the provider
+  set:
+    tls.enabled: true
+    tls.secretName: my-tls
+    tls.caBundle: "-----BEGIN CERTIFICATE-----"
+  asserts:
+  - equal:
+      path: spec.provider.webhook.caBundle
+      value: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0t
+    template: templates/clustersecretstore.yaml
+  - notExists:
+      path: spec.provider.webhook.caProvider
+    template: templates/clustersecretstore.yaml
+
+- it: needs a certificate source when TLS is on
+  set:
+    tls.enabled: true
+  asserts:
+  - failedTemplate:
+      errorPattern: tls.secretName is required when tls.enabled is true and tls.certManager.enabled is false
+    template: templates/deployment.yaml
+
+- it: creates its own CA and a certificate for the Service with cert-manager
+  set:
+    tls.enabled: true
+    tls.certManager.enabled: true
+  asserts:
+  - hasDocuments:
+      count: 4
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.selfSigned
+      value: {}
+    documentIndex: 0
+    template: templates/certificate.yaml
+  - equal:
+      path: metadata.name
+      value: eso-keepass-webhook-selfsigned
+    documentIndex: 0
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.isCA
+      value: true
+    documentIndex: 1
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.issuerRef
+      value: {name: eso-keepass-webhook-selfsigned, kind: Issuer, group: cert-manager.io}
+    documentIndex: 1
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.duration
+      value: 87600h
+    documentIndex: 1
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.ca.secretName
+      value: eso-keepass-webhook-ca
+    documentIndex: 2
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.secretName
+      value: eso-keepass-webhook-tls
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.issuerRef
+      value: {name: eso-keepass-webhook-ca, kind: Issuer, group: cert-manager.io}
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.dnsNames
+      value:
+      - eso-keepass-webhook
+      - eso-keepass-webhook.keepass
+      - eso-keepass-webhook.keepass.svc
+      - eso-keepass-webhook.keepass.svc.cluster.local
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.privateKey
+      value: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.usages
+      value: [digital signature, key encipherment, server auth]
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.duration
+      value: 2160h
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.renewBefore
+      value: 720h
+    documentIndex: 3
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.template.spec.volumes[?(@.name == "tls")].secret.secretName
+      value: eso-keepass-webhook-tls
+    template: templates/deployment.yaml
+  - equal:
+      path: spec.provider.webhook.caProvider
+      value: {type: Secret, name: eso-keepass-webhook-tls, key: ca.crt, namespace: keepass}
+    template: templates/clustersecretstore.yaml
+
+- it: signs with a given issuer and creates no CA of its own
+  set:
+    tls.enabled: true
+    tls.certManager.enabled: true
+    tls.certManager.issuerRef: {name: company-issuer, kind: ClusterIssuer, group: cert-manager.io}
+    tls.certManager.extraDnsNames: [keepass.example.com]
+    tls.certManager.duration: 720h
+    tls.certManager.renewBefore: 240h
+  asserts:
+  - hasDocuments:
+      count: 1
+    template: templates/certificate.yaml
+  - isKind:
+      of: Certificate
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.issuerRef
+      value: {name: company-issuer, kind: ClusterIssuer, group: cert-manager.io}
+    template: templates/certificate.yaml
+  - contains:
+      path: spec.dnsNames
+      content: keepass.example.com
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.duration
+      value: 720h
+    template: templates/certificate.yaml
+  - equal:
+      path: spec.renewBefore
+      value: 240h
+    template: templates/certificate.yaml
+
+- it: keeps the CA's common name within the 64 characters cert-manager allows, without a trailing dash
+  release:
+    name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  set:
+    tls.enabled: true
+    tls.certManager.enabled: true
+  asserts:
+  - matchRegex:
+      path: spec.commonName
+      pattern: ^a{53}-eso-keepa$
+    documentIndex: 1
+    template: templates/certificate.yaml
+
+- it: puts the common annotations on the cert-manager objects
+  set:
+    tls.enabled: true
+    tls.certManager.enabled: true
+    commonAnnotations: {argocd.argoproj.io/sync-wave: "-1"}
+  asserts:
+  - equal:
+      path: metadata.annotations["argocd.argoproj.io/sync-wave"]
+      value: "-1"
+    documentIndex: 3
+    template: templates/certificate.yaml

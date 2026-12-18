@@ -4,14 +4,14 @@ metadata:
   name: {{ include "eso-keepass-webhook.fullname" . }}
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.service.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   selector:
     {{- include "eso-keepass-webhook.selectorLabels" . | nindent 4 }}
   ports:
-  - name: http
+  - name: {{ include "eso-keepass-webhook.portName" . }}
     port: {{ .Values.service.port }}
-    targetPort: http
+    targetPort: {{ include "eso-keepass-webhook.portName" . }}

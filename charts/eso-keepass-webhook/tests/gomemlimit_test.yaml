@@ -1,0 +1,107 @@
+suite: webhook GOMEMLIMIT
+templates:
+- templates/deployment.yaml
+release:
+  name: eso-keepass-webhook
+  namespace: keepass
+tests:
+- it: sets 80 percent of the memory limit by default
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 204MiB
+
+- it: understands a limit in Gi
+  set:
+    resources.limits.memory: 1Gi
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 819MiB
+
+- it: follows the configured percentage
+  set:
+    goMemLimitPercent: 50
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 128MiB
+
+- it: uses an explicit value as it is
+  set:
+    goMemLimit: 150MiB
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 150MiB
+
+- it: leaves GOMEMLIMIT unset when it is off
+  set:
+    goMemLimit: "off"
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset without a memory limit
+  set:
+    resources.limits: null
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset for a limit in another unit
+  set:
+    resources.limits.memory: 256M
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: keeps a fraction of the limit
+  set:
+    resources.limits.memory: 1.5Gi
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 1228MiB
+
+- it: rounds a fraction of Mi down
+  set:
+    resources.limits.memory: 256.5Mi
+  asserts:
+  - contains:
+      path: spec.template.spec.containers[0].env
+      content:
+        name: GOMEMLIMIT
+        value: 205MiB
+
+- it: renders without any resources
+  set:
+    resources: null
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset for an unquoted off in a values file
+  # YAML reads off as the boolean false
+  set:
+    goMemLimit: false
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]
+
+- it: leaves GOMEMLIMIT unset for the string false
+  set:
+    goMemLimit: "false"
+  asserts:
+  - notExists:
+      path: spec.template.spec.containers[0].env[?(@.name == "GOMEMLIMIT")]

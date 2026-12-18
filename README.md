@@ -23,7 +23,7 @@ ExternalSecret ──▶ ESO ──HTTP(S)──▶ eso-keepass-webhook ──�
 - Optional HTTPS; a renewed certificate is picked up without a restart
 - A single static Go binary in a distroless image (about 17 MB) for `linux/amd64` and `linux/arm64`, and a Helm chart
 
-## Quick start
+## Quick Start
 
 Requires ESO in the cluster, and `kubectl` and `helm` with access to it. Put the database and its master
 password into a Secret, then install the chart:
@@ -126,18 +126,109 @@ affect an existing deployment:
 - **An empty password next to a key file means key only**, as in KeePass. The Python service tried the empty string as
   a password, so a key-only database failed there with an empty password file.
 
-## Security notes
+## Encrypt the Traffic (TLS)
+
+Set `tls.enabled=true` and the webhook serves HTTPS, the `ClusterSecretStore` calls `https://` and trusts the CA you
+name. This needs a webhook release with TLS support (the Go-based releases): the older Python releases ignore the
+setting, so the pod would keep serving plain HTTP while ESO and the probes call it over HTTPS. Nothing else is needed
+in the cluster: no service mesh, and cert-manager only if you want it. The service reads a renewed certificate when its
+files change, so a renewal needs no restart. Pick where the certificate comes from:
+
+```yaml
+# 1. cert-manager with its own CA. The chart creates a self-signed Issuer, a CA Certificate and an Issuer in the
+#    release namespace; that CA signs only this webhook. No cluster-wide issuer is involved.
+tls:
+  enabled: true
+  certManager:
+    enabled: true
+```
+
+```yaml
+# 2. cert-manager with an issuer you already have. Add `caKey: ""` when ESO trusts the issuer's CA already
+#    (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name).
+tls:
+  enabled: true
+  certManager:
+    enabled: true
+    issuerRef: {name: company-issuer, kind: ClusterIssuer, group: cert-manager.io}
+```
+
+```yaml
+# 3. A Secret you manage with tls.crt and tls.key (and ca.crt), from any source.
+tls:
+  enabled: true
+  secretName: keepass-tls
+  # caBundle: "<PEM>"   # when the Secret has no ca.crt
+```
+
+The certificate covers the Service name (`<name>.<namespace>.svc`, with the shorter and `.cluster.local` forms; add
+more with `tls.certManager.extraDnsNames`). ESO reads the CA from the Secret (`tls.caKey`), so its controller must be
+allowed to read that Secret; with `tls.caBundle` the CA is part of the `ClusterSecretStore` instead. The Service and
+the container port are named `https`.
+
+Without the chart, set `TLS_CERT_FILE` and `TLS_KEY_FILE` and give ESO an `https://` URL with `caBundle` or
+`caProvider`.
+
+Two things to know when you check the result:
+
+- A `ClusterSecretStore` can show `Ready` while ESO does not trust the webhook's certificate: with a wrong or missing
+  CA the store stays `Ready`, and every `ExternalSecret` that uses it fails with `x509: certificate signed by unknown
+  authority`. Only a synced `ExternalSecret` proves the setup.
+- On a fresh install the store can show `InvalidProviderConfig` for a while, because ESO validated it before the pod
+  and its certificate existed. ESO checks the store again on its own; annotating the store makes it check at once. With
+  Argo CD you can also order them: give the chart one sync wave and the store a later one (see "Annotations" below).
+
+### Renewing the Certificate and Rotating the CA
+
+The webhook's certificate renews itself (cert-manager: every 60 days by default) under the same CA, so both the old and
+the new certificate validate and ESO sees no change. ESO reads the CA again on every sync, with no cache: after a
+change of the CA Secret, the next sync of each `ExternalSecret` uses it (measured: 1 to 6 seconds, depending on when
+the sync runs), and a store that has failed recovers as soon as the CA is right again.
+
+Replacing the CA itself (a new CA key) is different: cert-manager writes the new certificate and the new `ca.crt` into
+the same Secret, ESO trusts the new CA at once, but the pod keeps serving the old certificate until kubelet has updated
+its mounted copy of the Secret. That took about a minute in a test (kubelet's delay, not ESO's), during which syncs
+fail with `x509: certificate signed by unknown authority`. The `ExternalSecret`s retry on their own.
+
+To rotate without a single failed sync, let ESO trust the old and the new CA together while the certificate changes.
+`tls.caBundle` takes a PEM bundle with several certificates (the same works from a Secret with `tls.caKey`). With the
+chart's own CA:
+
+1. Issue the new CA: delete the `<name>-ca` Secret, and cert-manager creates a new CA from the same `Certificate`.
+2. Set `tls.caBundle` to the old CA certificate followed by the new one (the new one is `tls.crt` of the `<name>-ca`
+   Secret) and apply it.
+3. Issue the webhook's certificate again under the new CA: delete the `<name>-tls` Secret. Wait until the pod serves
+   the new certificate (its log says `loaded the renewed TLS certificate`).
+4. Remove `tls.caBundle` (the chart reads `ca.crt` of the `<name>-tls` Secret again), or keep only the new CA in it.
+
+On a cluster this ran with no failed sync, while the pod needed 66 seconds to pick up the new certificate.
+
+## Annotations
+
+`commonAnnotations` goes on every object the chart creates. Each kind of object also has a map of its own, which is
+added to the common ones and wins when both set the same key: `deployment.annotations`, `service.annotations`,
+`networkPolicy.annotations`, `clusterSecretStore.annotations`, `auth.annotations` (the generated token's `Password` and
+`ExternalSecret`) and `tls.certManager.annotations` (the cert-manager `Issuer`s and `Certificate`s). `podAnnotations`
+is for the pods. For example, with Argo CD, apply the chart after ESO and the store after the webhook is running:
+
+```yaml
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "100"
+clusterSecretStore:
+  annotations:
+    argocd.argoproj.io/sync-wave: "101"
+```
+
+## Security Notes
 
 - Anyone holding the auth token can read **every** entry in the database. Use a database that
   contains only what the cluster needs.
 - The chart's NetworkPolicy lets only ESO's controller reach the webhook, and blocks all its
   outgoing traffic. It assumes ESO's defaults (namespace `external-secrets`); adjust
   `networkPolicy.from` otherwise, or ESO cannot reach the webhook.
-- Traffic between ESO and the webhook is plain HTTP unless the webhook serves HTTPS. Set `TLS_CERT_FILE` and
-  `TLS_KEY_FILE`, and give ESO the CA in the `ClusterSecretStore` (`caBundle` or `caProvider`). ESO's webhook provider
-  has no client certificate, so this is one-way TLS: ESO verifies the webhook, and the auth token and the
-  NetworkPolicy protect it in turn. The chart in this version serves plain HTTP; to encrypt that traffic with it, use
-  a CNI with encryption or a service mesh with mTLS.
+- Traffic between ESO and the webhook is plain HTTP unless you turn on `tls` (see "Encrypt the Traffic (TLS)"). ESO's
+  webhook provider has no client certificate, so TLS is one-way: it encrypts the traffic and lets ESO verify the
+  webhook, while the auth token and the NetworkPolicy protect the webhook in turn. For mutual TLS use a service mesh.
 - Loading the database allocates the KDF's memory cost (KeePassXC default: 64 MiB). Raise the
   memory limit if your database uses a higher setting.
 

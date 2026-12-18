@@ -10,28 +10,33 @@ entries from a KeePass database to the External Secrets Operator (ESO) webhook p
 - the webhook (Deployment and Service), with the database mounted from a Secret
 - an auth token, generated once by ESO
 - a `ClusterSecretStore` named `keepass`
+- optional HTTPS between ESO and the webhook (`tls`), with a certificate from cert-manager or from a Secret
 
 Requires ESO (tested with 2.12). The `ClusterSecretStore` and the auth token are only rendered when
-the cluster serves ESO's APIs.
+the cluster serves ESO's APIs. HTTPS needs a webhook release with TLS support (the Go-based releases).
 
 ## Install
 
 The chart mounts the database and its master password from an existing Secret:
 
 ```bash
-kubectl create namespace keepass
-kubectl -n keepass create secret generic keepass-database \
-  --from-file=database.kdbx=./secrets.kdbx --from-file=password=./password.txt
-helm install eso-keepass-webhook oci://ghcr.io/steadforce/charts/eso-keepass-webhook -n keepass
+ kubectl create namespace keepass
+ kubectl -n keepass create secret generic keepass-database \
+   --from-file=database.kdbx=./secrets.kdbx \
+   --from-file=password=./password.txt
+ helm install eso-keepass-webhook oci://ghcr.io/steadforce/charts/eso-keepass-webhook -n keepass
 ```
 
 The password or key file can also live in a Secret of its own (`credentials.secretName`), while the
 database comes from Git as below. A Secret is limited to 1 MiB, so keep the database small,
 attachments included.
 
-## Umbrella chart with Argo CD
+HTTPS, certificate renewal and CA rotation, and annotations per resource are described in the
+[project README](https://github.com/steadforce/eso-keepass-webhook#encrypt-the-traffic-tls).
 
-```
+## Umbrella Chart with Argo CD
+
+```text
 external-secrets-deployment/
 ├── Chart.yaml
 ├── values.yaml
@@ -53,7 +58,7 @@ dependencies:
   version: *appVersion
   repository: https://charts.external-secrets.io
 - name: eso-keepass-webhook
-  version: 0.1.0
+  version: 0.2.7   # a published chart version, see the releases of the project
   repository: oci://ghcr.io/steadforce/charts
   condition: eso-keepass-webhook.enabled
 ```
@@ -96,33 +101,51 @@ stringData:
 
 ## Development
 
-The chart can be linted locally with the `chart-testing` tool:
+Run all commands from the repository root. Lint the chart and run its unit tests with the versions of the CI
+pipeline:
 
 ```shell
-docker run --pull=always --rm -w /data -v $(pwd):/data quay.io/helmpack/chart-testing ct lint --charts "." --validate-maintainers=false
+ docker run \
+   -e HOME=/tmp \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/apps" \
+   -w /apps \
+   alpine/helm:4.3.0 lint --strict charts/eso-keepass-webhook
+ docker run \
+   -e HELM_CACHE_HOME=/tmp/helm/.config \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/apps" \
+   -w /apps \
+   helmunittest/helm-unittest:4.3.0-1.2.1 --strict charts/eso-keepass-webhook
 ```
 
-To test the chart locally, you can use the `helm chart-testing` tool helm-unittest:
+helm-unittest writes its report in the XUnit format when `-o` is given alone. For JUnit, add `-t JUnit`
+(the file `test-output.xml` is written to the repository root):
 
 ```shell
-docker run --pull=always -ti --rm -v "$(pwd):/apps" -u $(id -u) helmunittest/helm-unittest .
-```
-
-Or with output in JUnit format:
-
-```shell
-docker run --pull=always -ti --rm -v "$(pwd):/apps" -u $(id -u) helmunittest/helm-unittest -o test-output.xml .
+ docker run \
+   -e HELM_CACHE_HOME=/tmp/helm/.config \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/apps" \
+   -w /apps \
+   helmunittest/helm-unittest:4.3.0-1.2.1 -o test-output.xml -t JUnit --strict charts/eso-keepass-webhook
 ```
 
 Please note that you should **never change** the content of `README.md` as this file will be
 automatically generated from `README.md.gotmpl` by the build pipeline.
 
 [helm-docs](https://github.com/norwoodj/helm-docs) is used for auto-generating the documentation from the Helm chart.
-
-For development purposes you can also run the `helm-docs` generator locally in your terminal:
+To run the generator locally:
 
 ```shell
-docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/helm-docs:latest
+ docker run \
+   --rm \
+   -u $(id -u) \
+   -v "$(pwd):/helm-docs" \
+   jnorwood/helm-docs:v1.14.2
 ```
 
 ## Values
@@ -130,11 +153,13 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity |
+| auth.annotations | object | `{}` | Annotations for the generated auth token (its `Password` generator and `ExternalSecret`) |
 | auth.existingSecret | string | generated once by ESO | Existing Secret with the auth token: a `token` key and the label `external-secrets.io/type: webhook` |
+| clusterSecretStore.annotations | object | `{}` | Annotations for the `ClusterSecretStore` only |
 | clusterSecretStore.conditions | list | `[]` | Namespaces that may use the store (ESO's `spec.conditions`). By default every namespace can, and with it read every entry of the database. |
 | clusterSecretStore.enabled | bool | `true` | Create a `ClusterSecretStore`. Only rendered when the cluster serves ESO's API. |
 | clusterSecretStore.name | string | `"keepass"` | Name of the `ClusterSecretStore` |
-| commonAnnotations | object | `{}` | Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the chart after ESO is running |
+| commonAnnotations | object | `{}` | Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the chart after ESO is running. The annotations of one kind of resource (`deployment.annotations`, `service.annotations`, ...) are added to these and win when both set the same key. |
 | commonLabels | object | `{}` | Labels for every resource |
 | credentials.keyfileKey | string | `""` | Key of a key file |
 | credentials.passwordKey | string | `"password"` | Key of the master password; empty when the database only uses a key file |
@@ -142,17 +167,33 @@ docker run --pull=always --rm --volume "$(pwd):/helm-docs" -u $(id -u) jnorwood/
 | database.databaseKey | string | `"database.kdbx"` | Key of the database in that Secret |
 | database.reloadInterval | int | `10` | Seconds between checks for a changed database, password or key file |
 | database.secretName | string | `"keepass-database"` | Existing Secret with the `.kdbx` file |
+| deployment.annotations | object | `{}` | Annotations for the Deployment only |
+| goMemLimit | string | `"auto"` | Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost), so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is given in `Mi` or `Gi`), `off` (or `false`) leaves it unset, anything else (for example `200MiB`) is used as it is. |
+| goMemLimitPercent | int | `80` | Share of `resources.limits.memory` that `goMemLimit: auto` uses |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | image.repository | string | `"ghcr.io/steadforce/eso-keepass-webhook"` | Webhook image |
 | image.tag | string | the chart's `appVersion` | Image tag |
 | imagePullSecrets | list | `[]` | Secrets for pulling the image from a private registry |
+| networkPolicy.annotations | object | `{}` | Annotations for the NetworkPolicy only |
 | networkPolicy.enabled | bool | `true` | Only let ESO's controller reach the webhook, and block all outgoing traffic (the webhook needs none) |
 | networkPolicy.from | list | `[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"external-secrets"}},"podSelector":{"matchLabels":{"app.kubernetes.io/name":"external-secrets"}}}]` | Who may reach the webhook (the NetworkPolicy's `from`): ESO's controller in the `external-secrets` namespace. Change it if ESO runs elsewhere or with other labels. |
 | nodeSelector | object | `{}` | Node selector |
 | podAnnotations | object | `{}` | Pod annotations |
 | replicaCount | int | `1` | Number of webhook pods |
 | resources | object | `{"limits":{"memory":"256Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | Resources. The KDF's memory cost (64 MiB by default in KeePassXC) is allocated on every (re)load: raise the limit for databases with a higher setting. |
+| service.annotations | object | `{}` | Annotations for the Service only |
 | service.port | int | `8080` | Service port |
+| tls.caBundle | string | `""` | CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret |
+| tls.caKey | string | `"ca.crt"` | Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer. Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name) |
+| tls.certManager.annotations | object | `{}` | Annotations for the cert-manager `Issuer`s and `Certificate`s only |
+| tls.certManager.caDuration | string | `"87600h"` | Lifetime of the chart's own CA (only without `issuerRef`) |
+| tls.certManager.duration | string | `"2160h"` | Lifetime of the certificate |
+| tls.certManager.enabled | bool | `false` | Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster) |
+| tls.certManager.extraDnsNames | list | `[]` | More DNS names for the certificate, besides the Service name |
+| tls.certManager.issuerRef | object | `{}` | Issuer that signs the certificate. Empty: the chart creates its own CA in the release namespace (a self-signed `Issuer`, a CA `Certificate` and an `Issuer` that uses it), which signs nothing else |
+| tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
+| tls.enabled | bool | `false` | Serve HTTPS instead of HTTP and let the `ClusterSecretStore` call it over HTTPS. This encrypts the traffic between ESO and the webhook and lets ESO check that it talks to the webhook. ESO's webhook provider cannot present a client certificate, so this is one-way TLS: the auth token still identifies ESO. Needs a certificate: either `secretName` or `certManager.enabled`, and a webhook release with TLS support (the Go-based releases; the older Python releases ignore it). |
+| tls.secretName | string | `""` | Existing Secret with `tls.crt` and `tls.key` (and `ca.crt`, see `caKey`). Used when `certManager.enabled` is false. The service reads the files again when they change, so a renewed certificate needs no restart. |
 | tolerations | list | `[]` | Tolerations |
 
 ----------------------------------------------

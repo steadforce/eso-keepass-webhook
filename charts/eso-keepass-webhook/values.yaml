@@ -14,10 +14,15 @@ imagePullSecrets: []
 replicaCount: 1
 
 # -- Annotations for every resource, e.g. `argocd.argoproj.io/sync-wave: "100"` to apply the
-# chart after ESO is running
+# chart after ESO is running. The annotations of one kind of resource (`deployment.annotations`,
+# `service.annotations`, ...) are added to these and win when both set the same key.
 commonAnnotations: {}
 # -- Labels for every resource
 commonLabels: {}
+
+deployment:
+  # -- Annotations for the Deployment only
+  annotations: {}
 
 database:
   # For example:
@@ -40,6 +45,8 @@ credentials:
   keyfileKey: ""
 
 auth:
+  # -- Annotations for the generated auth token (its `Password` generator and `ExternalSecret`)
+  annotations: {}
   # -- Existing Secret with the auth token: a `token` key and the label
   # `external-secrets.io/type: webhook`
   # @default -- generated once by ESO
@@ -57,12 +64,55 @@ clusterSecretStore:
   # -- Namespaces that may use the store (ESO's `spec.conditions`). By default every namespace
   # can, and with it read every entry of the database.
   conditions: []
+  # For example, to apply the store after the webhook is running (the chart itself in wave 100):
+  #   annotations: {argocd.argoproj.io/sync-wave: "101"}
+  # -- Annotations for the `ClusterSecretStore` only
+  annotations: {}
 
 service:
   # -- Service port
   port: 8080
+  # -- Annotations for the Service only
+  annotations: {}
+
+tls:
+  # -- Serve HTTPS instead of HTTP and let the `ClusterSecretStore` call it over HTTPS. This encrypts the
+  # traffic between ESO and the webhook and lets ESO check that it talks to the webhook. ESO's webhook
+  # provider cannot present a client certificate, so this is one-way TLS: the auth token still identifies ESO.
+  # Needs a certificate: either `secretName` or `certManager.enabled`, and a webhook release with TLS support
+  # (the Go-based releases; the older Python releases ignore it).
+  enabled: false
+  # -- Existing Secret with `tls.crt` and `tls.key` (and `ca.crt`, see `caKey`). Used when
+  # `certManager.enabled` is false. The service reads the files again when they change, so a renewed
+  # certificate needs no restart.
+  secretName: ""
+  # -- Key of the CA certificate in the Secret that ESO should trust. cert-manager adds `ca.crt` for a CA issuer.
+  # Set it to an empty string when ESO trusts the issuer's CA already (a private CA in ESO's own trust store; a public CA cannot issue for the internal Service name)
+  caKey: ca.crt
+  # -- CA certificate in PEM format for ESO to trust, instead of reading `caKey` from the Secret
+  caBundle: ""
+  certManager:
+    # -- Let cert-manager issue the certificate (needs cert-manager and its CRDs in the cluster)
+    enabled: false
+    # For example:
+    #   issuerRef: {name: my-issuer, kind: ClusterIssuer, group: cert-manager.io}
+    # -- Issuer that signs the certificate. Empty: the chart creates its own CA in the release
+    # namespace (a self-signed `Issuer`, a CA `Certificate` and an `Issuer` that uses it), which signs nothing else
+    issuerRef: {}
+    # -- Lifetime of the certificate
+    duration: 2160h
+    # -- Renew this long before the certificate expires
+    renewBefore: 720h
+    # -- Lifetime of the chart's own CA (only without `issuerRef`)
+    caDuration: 87600h
+    # -- More DNS names for the certificate, besides the Service name
+    extraDnsNames: []
+    # -- Annotations for the cert-manager `Issuer`s and `Certificate`s only
+    annotations: {}
 
 networkPolicy:
+  # -- Annotations for the NetworkPolicy only
+  annotations: {}
   # -- Only let ESO's controller reach the webhook, and block all outgoing traffic (the webhook
   # needs none)
   enabled: true
@@ -84,6 +134,14 @@ resources:
     memory: 96Mi
   limits:
     memory: 256Mi
+
+# -- Soft memory limit of the Go runtime (`GOMEMLIMIT`), a safety net below `resources.limits.memory`: the garbage
+# collector works harder before the container is killed. It cannot shrink what a load needs (the KDF's memory cost),
+# so raise `resources.limits.memory` for that. `auto` sets `goMemLimitPercent` of `resources.limits.memory` (only if it is
+# given in `Mi` or `Gi`), `off` (or `false`) leaves it unset, anything else (for example `200MiB`) is used as it is.
+goMemLimit: auto
+# -- Share of `resources.limits.memory` that `goMemLimit: auto` uses
+goMemLimitPercent: 80
 
 # -- Pod annotations
 podAnnotations: {}

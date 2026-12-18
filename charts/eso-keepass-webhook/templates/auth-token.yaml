@@ -8,9 +8,9 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.auth.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   length: 48
@@ -24,9 +24,9 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.auth.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   refreshPolicy: CreatedOnce

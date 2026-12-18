@@ -5,9 +5,9 @@ metadata:
   name: {{ include "eso-keepass-webhook.fullname" . }}
   labels:
     {{- include "eso-keepass-webhook.labels" . | nindent 4 }}
-  {{- with .Values.commonAnnotations }}
+  {{- with include "eso-keepass-webhook.annotations" (dict "root" . "extra" .Values.networkPolicy.annotations) }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- . | nindent 4 }}
   {{- end }}
 spec:
   podSelector:
@@ -19,6 +19,6 @@ spec:
   - from:
     {{- toYaml .Values.networkPolicy.from | nindent 4 }}
     ports:
-    - port: http
+    - port: {{ include "eso-keepass-webhook.portName" . }}
       protocol: TCP
 {{- end }}
