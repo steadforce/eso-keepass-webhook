@@ -74,7 +74,7 @@ service:
 tls:
   # -- Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release)
   enabled: false
-  # -- Existing Secret with `tls.crt`, `tls.key` and optionally `ca.crt` (see `caKey`)
+  # -- Secret with `tls.crt`, `tls.key` and the CA at `caKey` (see there for exceptions)
   secretName: ""
   # -- Key of the CA certificate that ESO trusts; empty: ESO trusts the issuer already
   caKey: ca.crt

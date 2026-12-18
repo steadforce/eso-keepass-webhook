@@ -225,7 +225,7 @@ To run the generator locally:
 | tls.certManager.issuerRef | object | `{}` | Issuer that signs it; empty: the chart creates its own namespaced CA |
 | tls.certManager.renewBefore | string | `"720h"` | Renew this long before the certificate expires |
 | tls.enabled | bool | `false` | Serve HTTPS and let the store call it over HTTPS (one-way TLS, needs a Go release) |
-| tls.secretName | string | `""` | Existing Secret with `tls.crt`, `tls.key` and optionally `ca.crt` (see `caKey`) |
+| tls.secretName | string | `""` | Secret with `tls.crt`, `tls.key` and the CA at `caKey` (see there for exceptions) |
 | tolerations | list | `[]` | Tolerations for the pods |
 
 ----------------------------------------------
