@@ -126,7 +126,7 @@ jobs:
   # code paths differ per architecture (for example the Argon2 and ChaCha20 implementations that open the database).
   # The format check, the linters and govulncheck are not architecture specific and run in the test job only.
   test-arm64:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7.0.1
         with:
