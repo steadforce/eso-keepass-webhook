@@ -61,6 +61,35 @@
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": true,
       "platformAutomerge": true
+    },
+    {
+      "description": "The Go version is named exactly in the tag of the build image (golang:1.26.12-alpine) and in the setup-go step of ci.yaml. Without separateMinorPatch Renovate offers only the newest version of the major (a minor update that stays manual), so the patch updates, which the rules above merge, would never be proposed.",
+      "matchManagers": [
+        "dockerfile",
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "go",
+        "golang"
+      ],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Raise the Go version of the build image and of the tests in one pull request, because a CI step fails when they differ. Digest updates (a rebuilt image with the same tag) are not grouped, so they are not held back by a minor update that waits for a decision.",
+      "matchManagers": [
+        "dockerfile",
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "go",
+        "golang"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor",
+        "patch"
+      ],
+      "groupName": "Go toolchain"
     }
   ]
 }

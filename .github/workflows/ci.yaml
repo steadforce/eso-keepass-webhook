@@ -96,12 +96,34 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      # The newest patch release of the Go version in go.mod (and in the Dockerfile): govulncheck also reports the
-      # known vulnerabilities of the standard library, which patch releases fix.
+      # The exact Go version that compiles the shipped binary (the tag of the build image in the Dockerfile), so that the tests
+      # and govulncheck (which also reports the known vulnerabilities of the standard library) cover that compiler. Renovate
+      # raises this version and the Dockerfile tag in one pull request; the next step fails when they differ.
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.27"
-          check-latest: true
+          go-version: "1.26.12"
+      - name: Check that the tests, the image and go.mod use the same Go version
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          image=$(sed -n 's/^FROM .*golang:\([0-9][0-9.]*\)-alpine@sha256:.*/\1/p' Dockerfile)
+          if [[ -z "$image" ]]; then
+            echo "The Dockerfile has no FROM line of the form golang:X.Y.Z-alpine@sha256:..." >&2
+            exit 1
+          fi
+          tests=$(go env GOVERSION)
+          # The go line of go.mod is the minimum version: only its minor version has to match, e.g. 1.26.0 for 1.26.12.
+          minimum=$(go list -m -f '{{.GoVersion}}')
+          echo "Dockerfile: ${image}, tests: ${tests#go}, go.mod: ${minimum}"
+          if [[ "go${image}" != "$tests" ]]; then
+            echo "The image is built with Go ${image}, but the tests run with ${tests#go}: raise both together." >&2
+            exit 1
+          fi
+          if [[ "${minimum%.*}" != "${image%.*}" ]]; then
+            echo "go.mod requires Go ${minimum}, but the image is built with Go ${image}: use the same minor version." >&2
+            exit 1
+          fi
       - name: Check the formatting
         run: |
           unformatted=$(gofmt -l .)

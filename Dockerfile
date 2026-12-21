@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # Runs on the build host for every target platform: Go cross-compiles, so multi-arch builds need no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
+# The tag names the Go patch version that compiles the binary (the digest pins the exact image). Renovate raises both together.
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 
 ARG TARGETOS TARGETARCH
 WORKDIR /src
