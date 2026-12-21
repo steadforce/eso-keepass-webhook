@@ -239,13 +239,13 @@ func TestOpenReadsAKeePassXCKDBX31Database(t *testing.T) {
 func TestOpenRefusesAnUnknownKeyDerivationFunction(t *testing.T) {
 	log, _ := logger()
 	_, err := Open(Options{Database: copyFixture(t, "unknown-kdf.kdbx"), Password: password}, log)
-	if err == nil {
-		t.Fatal("opened a database with an unknown key derivation function")
+	// The sentinel of the library, so that a corrupt header or a recovered decoder panic does not pass as well.
+	if !errors.Is(err, gokeepasslib.ErrUnsupportedKdf) {
+		t.Fatalf("error = %v, want gokeepasslib.ErrUnsupportedKdf", err)
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "wrong password") {
 		t.Errorf("error = %v, an unknown key derivation function must not look like a wrong password", err)
 	}
-	t.Logf("error: %v", err)
 }
 
 func TestPasswordFileAndKeyfile(t *testing.T) {
