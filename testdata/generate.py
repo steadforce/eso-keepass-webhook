@@ -8,6 +8,7 @@ Run in a throwaway environment, the output is committed:
 All passwords and keys in this folder are test values.
 """
 
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -17,6 +18,9 @@ from pykeepass import PyKeePass, create_database
 PASSWORD = "test-password"
 CERT = b"\x30\x82\x01\x0a\xff binary certificate"
 ARGON2ID = bytes.fromhex("9e298b1956db4773b23dfc3ec6f0a1e6")
+UNKNOWN_KDF = bytes.fromhex("00112233445566778899aabbccddeeff")
+# IV lengths of the ciphers of KDBX 4 (pykeepass names them aes256, twofish and chacha20)
+CIPHERS = {"twofish": 16, "chacha20": 12}
 
 
 def cheap_kdf(kp: PyKeePass) -> None:
@@ -87,5 +91,45 @@ def main(out: Path) -> None:
     kp.save()
 
 
+def write_unknown_kdf(source: Path, target: Path) -> None:
+    """Copy a KDBX 4 database and replace the key derivation function ID by an unknown one.
+
+    pykeepass cannot save such a file, so the header is patched: the SHA-256 of the header follows it and is
+    recomputed. The database does not open anywhere; a reader has to refuse it as an unknown key derivation function.
+    """
+    data = bytearray(source.read_bytes())
+    pos = 12  # signature, version
+    while True:
+        field_id = data[pos]
+        size = int.from_bytes(data[pos + 1 : pos + 5], "little")
+        pos += 5 + size
+        if field_id == 0:
+            break
+    assert data.count(ARGON2ID) == 1, "the KDF ID has to occur exactly once in the header"
+    data[data.index(ARGON2ID) : data.index(ARGON2ID) + 16] = UNKNOWN_KDF
+    data[pos : pos + 32] = hashlib.sha256(bytes(data[:pos])).digest()
+    target.write_bytes(bytes(data))
+
+
+def ciphers(out: Path) -> None:
+    """One database per cipher other than AES-256, to prove that the Go library reads what pykeepass writes."""
+    for name, iv_length in CIPHERS.items():
+        kp = base(out / f"{name}.kdbx", password=PASSWORD)
+        header = kp.kdbx.header.value.dynamic_header
+        header.cipher_id.data = name
+        header.encryption_iv.data = os.urandom(iv_length)
+        entry = kp.add_entry(kp.root_group, "entry", "user", f"{name}-pass")
+        entry.set_custom_property("secret", f"{name}-secret", protect=True)
+        entry.add_attachment(kp.add_binary(f"{name} attachment".encode()), "note.txt")
+        kp.save()
+
+    write_unknown_kdf(out / "argon2id.kdbx", out / "unknown-kdf.kdbx")
+
+
+def main_all(out: Path) -> None:
+    main(out)
+    ciphers(out)
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main_all(Path(sys.argv[1]))

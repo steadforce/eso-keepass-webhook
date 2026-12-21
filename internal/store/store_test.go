@@ -177,12 +177,51 @@ func TestOpenFailsWithWrongPassword(t *testing.T) {
 	}
 }
 
-func TestOpenRejectsArgon2idWithAClearError(t *testing.T) {
-	log, _ := logger()
-	_, err := Open(Options{Database: copyFixture(t, "argon2id.kdbx"), Password: password}, log)
-	if err == nil || !strings.Contains(err.Error(), "Argon2id") {
-		t.Fatalf("error = %v, want one that names Argon2id", err)
+// The databases are written by pykeepass (testdata/generate.py), an independent KeePass implementation: the
+// service has to read what another program wrote, for every cipher and key derivation function of KDBX 4.
+func TestOpenReadsEveryCipherAndKeyDerivation(t *testing.T) {
+	cases := []struct {
+		file, password string
+		custom         string
+		attachment     string
+	}{
+		{"argon2id.kdbx", "pass", "", ""},
+		{"twofish.kdbx", "twofish-pass", "twofish-secret", "twofish attachment"},
+		{"chacha20.kdbx", "chacha20-pass", "chacha20-secret", "chacha20 attachment"},
 	}
+	for _, c := range cases {
+		t.Run(c.file, func(t *testing.T) {
+			log, _ := logger()
+			s, err := Open(Options{Database: copyFixture(t, c.file), Password: password}, log)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			if got, err := s.Value("entry", "password"); err != nil || got.Text != c.password {
+				t.Errorf("password = %q, %v; want %q", got.Text, err, c.password)
+			}
+			if c.custom == "" {
+				return
+			}
+			if got, err := s.Value("entry", "secret"); err != nil || got.Text != c.custom {
+				t.Errorf("protected field = %q, %v; want %q", got.Text, err, c.custom)
+			}
+			if got, err := s.Value("entry", "note.txt"); err != nil || !got.Binary || string(got.Data) != c.attachment {
+				t.Errorf("attachment = %q, %v; want %q", got.Data, err, c.attachment)
+			}
+		})
+	}
+}
+
+func TestOpenRefusesAnUnknownKeyDerivationFunction(t *testing.T) {
+	log, _ := logger()
+	_, err := Open(Options{Database: copyFixture(t, "unknown-kdf.kdbx"), Password: password}, log)
+	if err == nil {
+		t.Fatal("opened a database with an unknown key derivation function")
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "wrong password") {
+		t.Errorf("error = %v, an unknown key derivation function must not look like a wrong password", err)
+	}
+	t.Logf("error: %v", err)
 }
 
 func TestPasswordFileAndKeyfile(t *testing.T) {
@@ -322,14 +361,6 @@ func TestLogsLoadTimeAndWarnsWhenSlow(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "key derivation is slow") {
 		t.Errorf("no warning for a slow load: %s", logs)
-	}
-}
-
-func TestCheckKDFIgnoresShortOrMalformedData(t *testing.T) {
-	for _, data := range [][]byte{nil, []byte("short"), bytes.Repeat([]byte{0xff}, 64)} {
-		if err := checkKDF(data); err != nil {
-			t.Errorf("checkKDF(%d bytes) = %v, want nil", len(data), err)
-		}
 	}
 }
 
