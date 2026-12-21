@@ -17,7 +17,8 @@ ExternalSecret ──▶ ESO ──HTTP(S)──▶ eso-keepass-webhook ──�
                     └──▶ Kubernetes Secret
 ```
 
-- Reads KDBX 3.1 and 4.x (key derivation with Argon2d or AES-KDF), unlocked with a password and/or key file
+- Reads KDBX 3.1 and 4.x (AES-256, ChaCha20 or Twofish; key derivation with Argon2d, Argon2id or AES-KDF), unlocked with
+  a password and/or key file
 - Fields, custom fields, field references and attachments
 - Reloads the database and auth token when they change, without a restart
 - Optional HTTPS; a renewed certificate is picked up without a restart
@@ -108,9 +109,9 @@ empty password counts as no password, so a key-only database opens although the 
 
 A changed database, password or key file is loaded in the background and replaces the previous
 version once it has loaded; until then, and if loading fails, the previous version is served.
-Every load is logged with its duration. Use KDBX 4 with Argon2d (KeePassXC's default): AES-KDF with
-many rounds can take minutes to load. A database with Argon2id is rejected with an error that names it
-(change the key derivation function in KeePassXC under Database Settings, Security).
+Every load is logged with its duration. Use KDBX 4 with Argon2d or Argon2id (KeePassXC's defaults): AES-KDF with
+many rounds can take minutes to load. A database with any other key derivation function is refused with an error that
+names it.
 
 ## Upgrading from the Python Version
 
@@ -118,9 +119,6 @@ The Go service replaces the Python service (releases up to `v0.x`) in the `1.0.0
 compatibility. The API, the status codes and the environment variables are the same. These known differences can
 affect an existing deployment:
 
-- **Argon2id is refused.** The Python service opened databases with Argon2id; the Go service only reads Argon2d and
-  AES-KDF and stops with an error that names the problem. Change the key derivation function in KeePassXC (Database
-  Settings, Security) before the upgrade.
 - **`LOG_LEVEL` knows fewer names.** Python's `logging` also took `FATAL` and `NOTSET`; the Go service accepts `DEBUG`,
   `INFO`, `WARN`/`WARNING` and `ERROR`/`CRITICAL`, and refuses to start with another name.
 - **An empty password next to a key file means key only**, as in KeePass. The Python service tried the empty string as
