@@ -105,23 +105,7 @@ jobs:
       - name: Check that the tests and the image use the same Go version
         env:
           GOTOOLCHAIN: local
-        run: |
-          set -euo pipefail
-          image=$(sed -n 's/^FROM .*golang:\([0-9][0-9.]*\)-alpine@sha256:.*/\1/p' Dockerfile)
-          if [[ -z "$image" ]]; then
-            echo "The Dockerfile has no FROM line of the form golang:X.Y.Z-alpine@sha256:..." >&2
-            exit 1
-          fi
-          tests=$(go env GOVERSION)
-          # The go line of go.mod is the minimum version and may stay below the compiler (it also sets the language version and the
-          # GODEBUG defaults, so raising it is a decision of its own). With GOTOOLCHAIN=local the go command itself fails when
-          # go.mod requires a newer Go than the compiler; `go list` triggers that check.
-          minimum=$(go list -m -f '{{.GoVersion}}')
-          echo "Dockerfile: ${image}, tests: ${tests#go}, go.mod minimum: ${minimum}"
-          if [[ "go${image}" != "$tests" ]]; then
-            echo "The image is built with Go ${image}, but the tests run with ${tests#go}: raise both together." >&2
-            exit 1
-          fi
+        run: .github/scripts/check-go-version.sh
       - name: Check the formatting
         run: |
           unformatted=$(gofmt -l .)
@@ -137,6 +121,26 @@ jobs:
       - run: go test -race ./...
       # Fails for vulnerabilities in the code paths the service calls (modules and standard library).
       - run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+  # The image is also published for linux/arm64, which is cross-compiled: run the tests natively on arm64 as well, because
+  # code paths differ per architecture (for example the Argon2 and ChaCha20 implementations that open the database).
+  # The format check, the linters and govulncheck are not architecture specific and run in the test job only.
+  test-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      # The same exact Go version as in the test job; Renovate raises all of them together.
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: "1.26.12"
+      - name: Check that the tests and the image use the same Go version
+        env:
+          GOTOOLCHAIN: local
+        run: .github/scripts/check-go-version.sh
+      - run: go test -race ./...
 
   chart:
     runs-on: ubuntu-latest
@@ -162,8 +166,8 @@ jobs:
             --strict charts/eso-keepass-webhook
 
   image:
-    # Also waits for the chart, so a release publishes nothing unless everything passed.
-    needs: [test, chart]
+    # Also waits for the chart and the arm64 tests, so a release publishes nothing unless everything passed.
+    needs: [test, test-arm64, chart]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -513,7 +517,7 @@ jobs:
   # The steps skip themselves while the secret is empty. Called runs need `secrets: inherit` in the caller.
   notify-release:
     name: Notify Teams
-    needs: [test, chart, image, release-chart, github-release]
+    needs: [test, test-arm64, chart, image, release-chart, github-release]
     if: ${{ always() && github.event_name != 'pull_request' && (inputs.version != '' || startsWith(github.ref, 'refs/tags/v')) }}
     runs-on: ubuntu-latest
     permissions: {}
@@ -544,6 +548,7 @@ jobs:
           title: "eso-keepass-webhook ${{ env.RELEASE_TAG }} failed"
           facts: |
             Test=${{ needs.test.result }}
+            Test arm64=${{ needs.test-arm64.result }}
             Chart tests=${{ needs.chart.result }}
             Image=${{ needs.image.result }}
             Chart=${{ needs.release-chart.result }}
