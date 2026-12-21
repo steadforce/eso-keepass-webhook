@@ -309,11 +309,15 @@ The release pipeline builds the image for `linux/amd64` and `linux/arm64`.
 
 ### Test Data
 
-The tests read the KeePass databases in [`testdata/`](testdata), which `testdata/generate.py` writes with
-[pykeepass](https://github.com/libkeepass/pykeepass), an independent KeePass implementation (the instructions are in
-the script). `testdata/generate-keepassxc.sh` writes `keepassxc31.kdbx` with `keepassxc-cli`, a KDBX 3.1 database from
-KeePassXC itself (the CLI cannot choose the cipher or the key derivation function). All passwords and keys in that
-folder are test values.
+The tests read the KeePass databases in [`testdata/`](testdata), which other programs than the service wrote:
+
+- `testdata/generate.py` writes most of them with [pykeepass](https://github.com/libkeepass/pykeepass), an independent
+  KeePass implementation (the instructions are in the script).
+- `testdata/generate-keepassxc.sh` writes `keepassxc31.kdbx` with `keepassxc-cli`, a KDBX 3.1 database from KeePassXC.
+- `argon2id.kdbx`, `twofish.kdbx` and `chacha20.kdbx` were created in the KeePassXC GUI, because only the GUI can choose
+  the cipher and the key derivation function (the script describes their content).
+
+All passwords and keys in that folder are test values.
 
 ## Releases
 

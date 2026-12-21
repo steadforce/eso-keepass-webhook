@@ -178,8 +178,8 @@ func TestOpenFailsWithWrongPassword(t *testing.T) {
 	}
 }
 
-// The databases are written by pykeepass (testdata/generate.py), an independent KeePass implementation: the
-// service has to read what another program wrote, for every cipher and key derivation function of KDBX 4.
+// The databases are written by KeePassXC (created in its GUI, see testdata/generate.py): the service has to read what
+// another program wrote, for every cipher and key derivation function of KDBX 4.
 func TestOpenReadsEveryCipherAndKeyDerivation(t *testing.T) {
 	cases := []struct {
 		file, password string
