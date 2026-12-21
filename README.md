@@ -240,10 +240,13 @@ only Docker.
 ```bash
  go vet ./... && go test -race ./...
  gofmt -l .
+ go test -coverpkg=./... -coverprofile=cover.out ./... && go tool cover -func=cover.out
  go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 ```
 
-`gofmt -l` lists files that need formatting. The same checks in containers, with the tool versions of the CI pipeline:
+`gofmt -l` lists files that need formatting. The third command prints the test coverage per function (`go tool cover
+-html=cover.out` opens a report with the covered lines); the CI job shows the total in its summary and does not fail
+below a threshold. The same checks in containers, with the tool versions of the CI pipeline:
 
 ```bash
  docker run \
