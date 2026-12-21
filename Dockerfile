@@ -2,7 +2,7 @@
 
 # Runs on the build host for every target platform: Go cross-compiles, so multi-arch builds need no emulation.
 # The tag names the Go patch version that compiles the binary (the digest pins the exact image). Renovate raises both together.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 
 ARG TARGETOS TARGETARCH
 WORKDIR /src

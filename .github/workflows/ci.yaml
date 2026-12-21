@@ -101,7 +101,7 @@ jobs:
       # raises this version and the Dockerfile tag in one pull request; the next step fails when they differ.
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.26.12"
+          go-version: "1.27.5"
       - name: Check that the tests and the image use the same Go version
         env:
           GOTOOLCHAIN: local
@@ -135,7 +135,7 @@ jobs:
       # The same exact Go version as in the test job; Renovate raises all of them together.
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: "1.26.12"
+          go-version: "1.27.5"
       - name: Check that the tests and the image use the same Go version
         env:
           GOTOOLCHAIN: local
