@@ -214,10 +214,11 @@ func TestOpenReadsEveryCipherAndKeyDerivation(t *testing.T) {
 }
 
 // keepassxc31.kdbx is written by keepassxc-cli (testdata/generate-keepassxc.sh), keepassxc4.kdbx is the same database
-// saved as KDBX 4 in the KeePassXC GUI. KDBX 3.1 stores attachments base64-encoded and compressed, KDBX 4 stores them
-// as they are: both have to give the same fields and attachments.
-func TestOpenReadsTheSameKeePassXCDatabaseAsKDBX31AndKDBX4(t *testing.T) {
-	for _, name := range []string{"keepassxc31.kdbx", "keepassxc4.kdbx"} {
+// saved as KDBX 4 in the KeePassXC GUI and keepassxc41.kdbx is derived from it as KDBX 4.1
+// (testdata/derive-keepassxc41.sh). KDBX 3.1 stores attachments base64-encoded and compressed, KDBX 4 and 4.1 store
+// them as they are: all three have to give the same fields and attachments.
+func TestOpenReadsTheSameKeePassXCDatabaseAsKDBX31KDBX4AndKDBX41(t *testing.T) {
+	for _, name := range []string{"keepassxc31.kdbx", "keepassxc4.kdbx", "keepassxc41.kdbx"} {
 		t.Run(name, func(t *testing.T) {
 			log, _ := logger()
 			s, err := Open(Options{Database: copyFixture(t, name), Password: password}, log)

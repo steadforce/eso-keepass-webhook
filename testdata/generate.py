@@ -20,6 +20,7 @@ Database > Database Settings > Encryption:
 
 keepassxc31.kdbx is written by generate-keepassxc.sh. keepassxc4.kdbx is keepassxc31.kdbx opened in the KeePassXC GUI,
 set to Argon2d (Database Settings > Security) and saved under the new name: KDBX 4, AES-256, the same content.
+keepassxc41.kdbx is derived from keepassxc4.kdbx by derive-keepassxc41.sh: KDBX 4.1, the same content.
 unknown-kdf.kdbx is a patched copy of argon2id.kdbx.
 """
 
