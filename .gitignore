@@ -1,4 +1,5 @@
 dist/
+cover.out
 *.tgz
 .DS_Store
 
