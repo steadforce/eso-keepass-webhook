@@ -1,0 +1,6 @@
+# actionlint 1.7.12 (the newest release) does not know the runner label ubuntu-26.04-arm yet and reports it as unknown,
+# although GitHub provides it and the test-arm64 job runs on it. The label is listed here only to silence that check.
+# Remove the entry when a release of actionlint knows the label (lint-workflows.yaml pins the image, Renovate updates it).
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04-arm
