@@ -102,7 +102,7 @@ jobs:
       - uses: actions/setup-go@v7.1.0
         with:
           go-version: "1.26.12"
-      - name: Check that the tests, the image and go.mod use the same Go version
+      - name: Check that the tests and the image use the same Go version
         env:
           GOTOOLCHAIN: local
         run: |
@@ -113,15 +113,13 @@ jobs:
             exit 1
           fi
           tests=$(go env GOVERSION)
-          # The go line of go.mod is the minimum version: only its minor version has to match, e.g. 1.26.0 for 1.26.12.
+          # The go line of go.mod is the minimum version and may stay below the compiler (it also sets the language version and the
+          # GODEBUG defaults, so raising it is a decision of its own). With GOTOOLCHAIN=local the go command itself fails when
+          # go.mod requires a newer Go than the compiler; `go list` triggers that check.
           minimum=$(go list -m -f '{{.GoVersion}}')
-          echo "Dockerfile: ${image}, tests: ${tests#go}, go.mod: ${minimum}"
+          echo "Dockerfile: ${image}, tests: ${tests#go}, go.mod minimum: ${minimum}"
           if [[ "go${image}" != "$tests" ]]; then
             echo "The image is built with Go ${image}, but the tests run with ${tests#go}: raise both together." >&2
-            exit 1
-          fi
-          if [[ "${minimum%.*}" != "${image%.*}" ]]; then
-            echo "go.mod requires Go ${minimum}, but the image is built with Go ${image}: use the same minor version." >&2
             exit 1
           fi
       - name: Check the formatting
