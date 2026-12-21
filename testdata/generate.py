@@ -6,8 +6,25 @@ Run in a throwaway environment, the output is committed:
       'pip install -q pykeepass && python generate.py /out'
 
 All passwords and keys in this folder are test values.
+
+Not written here: argon2id.kdbx, twofish.kdbx and chacha20.kdbx come from the KeePassXC GUI, which is the only way to
+choose the cipher and the key derivation function (keepassxc-cli cannot). Each one has the password "test-password"
+and one entry in the root group: title "entry", user name "user", password "pass" (argon2id.kdbx) or
+"<name>-pass", and for twofish.kdbx and chacha20.kdbx also a protected custom field "secret" = "<name>-secret" and an
+attachment "note.txt" with the content "<name> attachment" (<name> is twofish or chacha20). The settings are under
+Database > Database Settings > Encryption:
+
+    argon2id.kdbx   AES-256 with the key derivation function Argon2id
+    twofish.kdbx    Twofish-256 with Argon2d
+    chacha20.kdbx   ChaCha20-256 with Argon2d
+
+keepassxc31.kdbx is written by generate-keepassxc.sh. keepassxc4.kdbx is keepassxc31.kdbx opened in the KeePassXC GUI,
+set to Argon2d (Database Settings > Security) and saved under the new name: KDBX 4, AES-256, the same content.
+keepassxc41.kdbx is derived from keepassxc4.kdbx by derive-keepassxc41.sh: KDBX 4.1, the same content.
+unknown-kdf.kdbx is a patched copy of argon2id.kdbx.
 """
 
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -17,6 +34,7 @@ from pykeepass import PyKeePass, create_database
 PASSWORD = "test-password"
 CERT = b"\x30\x82\x01\x0a\xff binary certificate"
 ARGON2ID = bytes.fromhex("9e298b1956db4773b23dfc3ec6f0a1e6")
+UNKNOWN_KDF = bytes.fromhex("00112233445566778899aabbccddeeff")
 
 
 def cheap_kdf(kp: PyKeePass) -> None:
@@ -81,11 +99,36 @@ def main(out: Path) -> None:
     kp.add_entry(kp.root_group, "entry", "user", "key-only-pass")
     kp.save()
 
-    kp = base(out / "argon2id.kdbx", password=PASSWORD)
-    kp.kdbx.header.value.dynamic_header.kdf_parameters.data.dict["$UUID"].value = ARGON2ID
-    kp.add_entry(kp.root_group, "entry", "user", "pass")
-    kp.save()
+
+def write_unknown_kdf(source: Path, target: Path) -> None:
+    """Copy a KDBX 4 database and replace the key derivation function ID by an unknown one.
+
+    pykeepass cannot save such a file, so the header is patched: the SHA-256 of the header follows it and is
+    recomputed. The database does not open anywhere; a reader has to refuse it as an unknown key derivation function.
+    """
+    data = bytearray(source.read_bytes())
+    pos = 12  # signature, version
+    while True:
+        field_id = data[pos]
+        size = int.from_bytes(data[pos + 1 : pos + 5], "little")
+        pos += 5 + size
+        if field_id == 0:
+            break
+    assert data.count(ARGON2ID) == 1, "the KDF ID has to occur exactly once in the header"
+    data[data.index(ARGON2ID) : data.index(ARGON2ID) + 16] = UNKNOWN_KDF
+    data[pos : pos + 32] = hashlib.sha256(bytes(data[:pos])).digest()
+    target.write_bytes(bytes(data))
+
+
+def unknown_kdf(out: Path) -> None:
+    """unknown-kdf.kdbx, made from argon2id.kdbx (written by KeePassXC, see above)."""
+    write_unknown_kdf(out / "argon2id.kdbx", out / "unknown-kdf.kdbx")
+
+
+def main_all(out: Path) -> None:
+    main(out)
+    unknown_kdf(out)
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main_all(Path(sys.argv[1]))

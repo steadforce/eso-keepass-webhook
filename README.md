@@ -17,7 +17,8 @@ ExternalSecret ──▶ ESO ──HTTP(S)──▶ eso-keepass-webhook ──�
                     └──▶ Kubernetes Secret
 ```
 
-- Reads KDBX 3.1 and 4.x (key derivation with Argon2d or AES-KDF), unlocked with a password and/or key file
+- Reads KDBX 3.1 and 4.x (AES-256, ChaCha20 or Twofish; key derivation with Argon2d, Argon2id or AES-KDF), unlocked with
+  a password and/or key file
 - Fields, custom fields, field references and attachments
 - Reloads the database and auth token when they change, without a restart
 - Optional HTTPS; a renewed certificate is picked up without a restart
@@ -108,9 +109,9 @@ empty password counts as no password, so a key-only database opens although the 
 
 A changed database, password or key file is loaded in the background and replaces the previous
 version once it has loaded; until then, and if loading fails, the previous version is served.
-Every load is logged with its duration. Use KDBX 4 with Argon2d (KeePassXC's default): AES-KDF with
-many rounds can take minutes to load. A database with Argon2id is rejected with an error that names it
-(change the key derivation function in KeePassXC under Database Settings, Security).
+Every load is logged with its duration. Use KDBX 4 with Argon2d or Argon2id (KeePassXC's defaults): AES-KDF with
+many rounds can take minutes to load. A database with any other key derivation function is refused with an error that
+names it.
 
 ## Upgrading from the Python Version
 
@@ -118,9 +119,6 @@ The Go service replaces the Python service (releases up to `v0.x`) in the `1.0.0
 compatibility. The API, the status codes and the environment variables are the same. These known differences can
 affect an existing deployment:
 
-- **Argon2id is refused.** The Python service opened databases with Argon2id; the Go service only reads Argon2d and
-  AES-KDF and stops with an error that names the problem. Change the key derivation function in KeePassXC (Database
-  Settings, Security) before the upgrade.
 - **`LOG_LEVEL` knows fewer names.** Python's `logging` also took `FATAL` and `NOTSET`; the Go service accepts `DEBUG`,
   `INFO`, `WARN`/`WARNING` and `ERROR`/`CRITICAL`, and refuses to start with another name.
 - **An empty password next to a key file means key only**, as in KeePass. The Python service tried the empty string as
@@ -311,9 +309,17 @@ The release pipeline builds the image for `linux/amd64` and `linux/arm64`.
 
 ### Test Data
 
-The tests read the KeePass databases in [`testdata/`](testdata), which `testdata/generate.py` writes with
-[pykeepass](https://github.com/libkeepass/pykeepass), an independent KeePass implementation (the instructions are in
-the script). All passwords and keys in that folder are test values.
+The tests read the KeePass databases in [`testdata/`](testdata), which other programs than the service wrote:
+
+- `testdata/generate.py` writes most of them with [pykeepass](https://github.com/libkeepass/pykeepass), an independent
+  KeePass implementation (the instructions are in the script).
+- `testdata/generate-keepassxc.sh` writes `keepassxc31.kdbx` with `keepassxc-cli`, a KDBX 3.1 database from KeePassXC.
+  `keepassxc4.kdbx` is the same database saved as KDBX 4 in the KeePassXC GUI, and `testdata/derive-keepassxc41.sh`
+  derives `keepassxc41.kdbx` (KDBX 4.1) from it.
+- `argon2id.kdbx`, `twofish.kdbx` and `chacha20.kdbx` were created in the KeePassXC GUI, because only the GUI can choose
+  the cipher and the key derivation function (the script describes their content).
+
+All passwords and keys in that folder are test values.
 
 ## Releases
 

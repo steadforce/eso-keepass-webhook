@@ -172,9 +172,6 @@ func (s *Store) load(verb string) (snap *snapshot, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkKDF(data); err != nil {
-		return nil, err
-	}
 
 	db := gokeepasslib.NewDatabase()
 	// The key file is read here and handed over as bytes: the library's own path variants open the file and never close it.

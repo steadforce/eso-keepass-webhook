@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -177,11 +178,79 @@ func TestOpenFailsWithWrongPassword(t *testing.T) {
 	}
 }
 
-func TestOpenRejectsArgon2idWithAClearError(t *testing.T) {
+// The databases are written by KeePassXC (created in its GUI, see testdata/generate.py): the service has to read what
+// another program wrote, for every cipher and key derivation function of KDBX 4.
+func TestOpenReadsEveryCipherAndKeyDerivation(t *testing.T) {
+	cases := []struct {
+		file, password string
+		custom         string
+		attachment     string
+	}{
+		{"argon2id.kdbx", "pass", "", ""},
+		{"twofish.kdbx", "twofish-pass", "twofish-secret", "twofish attachment"},
+		{"chacha20.kdbx", "chacha20-pass", "chacha20-secret", "chacha20 attachment"},
+	}
+	for _, c := range cases {
+		t.Run(c.file, func(t *testing.T) {
+			log, _ := logger()
+			s, err := Open(Options{Database: copyFixture(t, c.file), Password: password}, log)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			if got, err := s.Value("entry", "password"); err != nil || got.Text != c.password {
+				t.Errorf("password = %q, %v; want %q", got.Text, err, c.password)
+			}
+			if c.custom == "" {
+				return
+			}
+			if got, err := s.Value("entry", "secret"); err != nil || got.Text != c.custom {
+				t.Errorf("protected field = %q, %v; want %q", got.Text, err, c.custom)
+			}
+			if got, err := s.Value("entry", "note.txt"); err != nil || !got.Binary || string(got.Data) != c.attachment {
+				t.Errorf("attachment = %q, %v; want %q", got.Data, err, c.attachment)
+			}
+		})
+	}
+}
+
+// keepassxc31.kdbx is written by keepassxc-cli (testdata/generate-keepassxc.sh), keepassxc4.kdbx is the same database
+// saved as KDBX 4 in the KeePassXC GUI and keepassxc41.kdbx is derived from it as KDBX 4.1
+// (testdata/derive-keepassxc41.sh). KDBX 3.1 stores attachments base64-encoded and compressed, KDBX 4 and 4.1 store
+// them as they are: all three have to give the same fields and attachments.
+func TestOpenReadsTheSameKeePassXCDatabaseAsKDBX31KDBX4AndKDBX41(t *testing.T) {
+	for _, name := range []string{"keepassxc31.kdbx", "keepassxc4.kdbx", "keepassxc41.kdbx"} {
+		t.Run(name, func(t *testing.T) {
+			log, _ := logger()
+			s, err := Open(Options{Database: copyFixture(t, name), Password: password}, log)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			fields, err := s.Fields("entry")
+			want := map[string]string{"username": "kx-user", "password": "kx-pass", "url": "https://kx.example", "notes": "kx notes"}
+			if err != nil || !maps.Equal(fields, want) {
+				t.Errorf("fields = %v, %v; want %v", fields, err, want)
+			}
+			blob := bytes.Repeat([]byte("\x00\xff binary \x01"), 300)
+			if v, err := s.Value("entry", "blob.bin"); err != nil || !v.Binary || !bytes.Equal(v.Data, blob) {
+				t.Errorf("blob.bin = %d bytes, binary %v, %v; want %d bytes", len(v.Data), v.Binary, err, len(blob))
+			}
+			// Valid base64 as text: KDBX 3.1 encodes it once more, and only that layer is removed.
+			if v, err := s.Value("entry", "b64.txt"); err != nil || string(v.Data) != "YWJj" {
+				t.Errorf("b64.txt = %q, %v; want YWJj", v.Data, err)
+			}
+		})
+	}
+}
+
+func TestOpenRefusesAnUnknownKeyDerivationFunction(t *testing.T) {
 	log, _ := logger()
-	_, err := Open(Options{Database: copyFixture(t, "argon2id.kdbx"), Password: password}, log)
-	if err == nil || !strings.Contains(err.Error(), "Argon2id") {
-		t.Fatalf("error = %v, want one that names Argon2id", err)
+	_, err := Open(Options{Database: copyFixture(t, "unknown-kdf.kdbx"), Password: password}, log)
+	// The sentinel of the library, so that a corrupt header or a recovered decoder panic does not pass as well.
+	if !errors.Is(err, gokeepasslib.ErrUnsupportedKdf) {
+		t.Fatalf("error = %v, want gokeepasslib.ErrUnsupportedKdf", err)
+	}
+	if strings.Contains(strings.ToLower(err.Error()), "wrong password") {
+		t.Errorf("error = %v, an unknown key derivation function must not look like a wrong password", err)
 	}
 }
 
@@ -322,14 +391,6 @@ func TestLogsLoadTimeAndWarnsWhenSlow(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "key derivation is slow") {
 		t.Errorf("no warning for a slow load: %s", logs)
-	}
-}
-
-func TestCheckKDFIgnoresShortOrMalformedData(t *testing.T) {
-	for _, data := range [][]byte{nil, []byte("short"), bytes.Repeat([]byte{0xff}, 64)} {
-		if err := checkKDF(data); err != nil {
-			t.Errorf("checkKDF(%d bytes) = %v, want nil", len(data), err)
-		}
 	}
 }
 
