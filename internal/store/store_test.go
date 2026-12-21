@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -209,6 +210,29 @@ func TestOpenReadsEveryCipherAndKeyDerivation(t *testing.T) {
 				t.Errorf("attachment = %q, %v; want %q", got.Data, err, c.attachment)
 			}
 		})
+	}
+}
+
+// testdata/keepassxc31.kdbx is written by keepassxc-cli (testdata/generate-keepassxc.sh): KDBX 3.1 stores attachments
+// base64-encoded and compressed, and this is the one database of that format that another program wrote.
+func TestOpenReadsAKeePassXCKDBX31Database(t *testing.T) {
+	log, _ := logger()
+	s, err := Open(Options{Database: copyFixture(t, "keepassxc31.kdbx"), Password: password}, log)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	fields, err := s.Fields("entry")
+	want := map[string]string{"username": "kx-user", "password": "kx-pass", "url": "https://kx.example", "notes": "kx notes"}
+	if err != nil || !maps.Equal(fields, want) {
+		t.Errorf("fields = %v, %v; want %v", fields, err, want)
+	}
+	blob := bytes.Repeat([]byte("\x00\xff binary \x01"), 300)
+	if v, err := s.Value("entry", "blob.bin"); err != nil || !v.Binary || !bytes.Equal(v.Data, blob) {
+		t.Errorf("blob.bin = %d bytes, binary %v, %v; want %d bytes", len(v.Data), v.Binary, err, len(blob))
+	}
+	// Valid base64 as text: KDBX 3.1 encodes it once more, and only that layer is removed.
+	if v, err := s.Value("entry", "b64.txt"); err != nil || string(v.Data) != "YWJj" {
+		t.Errorf("b64.txt = %q, %v; want YWJj", v.Data, err)
 	}
 }
 
