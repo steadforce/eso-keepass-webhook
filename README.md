@@ -314,6 +314,7 @@ The tests read the KeePass databases in [`testdata/`](testdata), which other pro
 - `testdata/generate.py` writes most of them with [pykeepass](https://github.com/libkeepass/pykeepass), an independent
   KeePass implementation (the instructions are in the script).
 - `testdata/generate-keepassxc.sh` writes `keepassxc31.kdbx` with `keepassxc-cli`, a KDBX 3.1 database from KeePassXC.
+  `keepassxc4.kdbx` is the same database saved as KDBX 4 in the KeePassXC GUI.
 - `argon2id.kdbx`, `twofish.kdbx` and `chacha20.kdbx` were created in the KeePassXC GUI, because only the GUI can choose
   the cipher and the key derivation function (the script describes their content).
 

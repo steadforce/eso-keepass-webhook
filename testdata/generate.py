@@ -18,7 +18,9 @@ Database > Database Settings > Encryption:
     twofish.kdbx    Twofish-256 with Argon2d
     chacha20.kdbx   ChaCha20-256 with Argon2d
 
-keepassxc31.kdbx is written by generate-keepassxc.sh, unknown-kdf.kdbx is a patched copy of argon2id.kdbx.
+keepassxc31.kdbx is written by generate-keepassxc.sh. keepassxc4.kdbx is keepassxc31.kdbx opened in the KeePassXC GUI,
+set to Argon2d (Database Settings > Security) and saved under the new name: KDBX 4, AES-256, the same content.
+unknown-kdf.kdbx is a patched copy of argon2id.kdbx.
 """
 
 import hashlib
