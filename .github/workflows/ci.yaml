@@ -115,7 +115,7 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
-      - uses: golangci/golangci-lint-action@v9.3.0
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
       # -coverpkg counts code that another package's tests run, for example the packages that use internal/filesig.
