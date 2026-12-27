@@ -17,7 +17,7 @@ jobs:
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.ref }}
-      - uses: losisin/helm-docs-github-action@v2.0.1
+      - uses: losisin/helm-docs-github-action@v2.1.0
         with:
           git-push: true
           # Pull requests from forks cannot be pushed to (nor can act runs): only check there.
